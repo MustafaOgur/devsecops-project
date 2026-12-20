@@ -1,0 +1,37 @@
+# Tek VM: Kubernetes'in tamamı (control plane + uygulama pod'ları) bu makinede çalışır.
+# Kaynaklar 12 GB RAM'li host'a göre ayarlı.
+VM = { name: "devsecops", ip: "192.168.56.20", cpus: 4, memory: 8192 }
+
+# Ansible'ın WSL'den bağlanacağı anahtarın public kısmı (Git'e girmez)
+PUBLIC_KEY_FILE = File.join(__dir__, "ssh", "k8s-lab.pub")
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "bento/ubuntu-24.04"
+  # Hyper-V açıkken VM'in ilk açılışı uzun sürebilir
+  config.vm.boot_timeout = 600
+  # Dosyalar VM'e Ansible ile gider, paylaşımlı klasör gerekmiyor
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  if File.exist?(PUBLIC_KEY_FILE)
+    # Anahtar zaten ekliyse tekrar eklenmez
+    config.vm.provision "shell", name: "authorize-ansible-key",
+      args: [File.read(PUBLIC_KEY_FILE).strip], inline: <<-SHELL
+        key_file=/home/vagrant/.ssh/authorized_keys
+        grep -qxF "$1" "$key_file" || echo "$1" >> "$key_file"
+      SHELL
+  else
+    warn "Uyarı: #{PUBLIC_KEY_FILE} bulunamadı, Ansible anahtarı VM'e eklenmeyecek."
+  end
+
+  config.vm.define VM[:name] do |machine|
+    machine.vm.hostname = VM[:name]
+    machine.vm.network "private_network", ip: VM[:ip]
+
+    machine.vm.provider "virtualbox" do |vb|
+      vb.name = VM[:name]
+      vb.cpus = VM[:cpus]
+      vb.memory = VM[:memory]
+      vb.linked_clone = true
+    end
+  end
+end

@@ -1,0 +1,40 @@
+# Secret ve yerel ortam değişkenleri
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+reports/
+
+# Node
+node_modules/
+dist/
+coverage/
+npm-debug.log*
+
+# Vagrant (VM durumu ve Ansible'ın SSH anahtarı)
+.vagrant/
+*.box
+infra/vagrant/ssh/
+
+# Ansible
+*.retry
+
+# Kubeconfig
+kubeconfig
+*.kubeconfig
+
+# Editör ve işletim sistemi
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
