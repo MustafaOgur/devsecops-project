@@ -1,0 +1,62 @@
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        // Aynı branch'in iki build'i aynı anda çalışmaz
+        disableConcurrentBuilds()
+        timeout(time: 20, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        // Checkout aşağıdaki Checkout aşamasında, temiz bir workspace'e yapılır
+        skipDefaultCheckout(true)
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                cleanWs()
+                checkout scm
+            }
+        }
+
+        // Her araç kendi container'ında çalışır; Jenkins image'ına Python veya Node kurulmaz.
+        // reuseNode: container aynı workspace'i kullanır, checkout edilen kodu görür.
+        stage('Backend: Unit Test') {
+            agent {
+                docker {
+                    image 'python:3.13-slim'
+                    reuseNode true
+                }
+            }
+            steps {
+                dir('app/backend') {
+                    sh 'pip install --no-cache-dir --root-user-action=ignore -r requirements-dev.txt'
+                    sh 'pytest --junitxml=reports/junit.xml'
+                }
+            }
+        }
+
+        stage('Frontend: Unit Test') {
+            agent {
+                docker {
+                    image 'node:24-alpine'
+                    reuseNode true
+                }
+            }
+            steps {
+                dir('app/frontend') {
+                    sh 'npm ci --no-audit --no-fund'
+                    sh 'npx vitest run --reporter=default --reporter=junit --outputFile.junit=reports/junit.xml'
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            // Test sonuçları build sayfasında "Test Result" olarak görünür
+            junit testResults: 'app/backend/reports/junit.xml, app/frontend/reports/junit.xml',
+                allowEmptyResults: true
+        }
+    }
+}
