@@ -1,0 +1,9 @@
+# Her commit'ten önce çalışan kontroller (https://pre-commit.com)
+# Kurulum (her klonda bir kez): pre-commit install
+repos:
+  # Secret taraması: sadece commit'lenmek üzere olan değişikliklere bakar.
+  # Bulgu varsa commit iptal edilir; bulunan değer çıktıda maskelenir (--redact).
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
