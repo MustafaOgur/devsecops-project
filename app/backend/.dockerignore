@@ -13,5 +13,6 @@ htmlcov/
 pytest.ini
 requirements-dev.txt
 ruff.toml
+cosmic-ray.toml
 Dockerfile
 .dockerignore

@@ -4,3 +4,4 @@ pytest-cov==7.1.0
 httpx2==2.16.0
 ruff==0.17.3
 pip-audit==2.10.1
+cosmic-ray==8.9.0

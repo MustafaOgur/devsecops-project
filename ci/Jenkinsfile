@@ -43,34 +43,75 @@ pipeline {
             }
         }
 
+        // Backend ve frontend birbirinden bağımsız; aynı anda çalışırlar.
         // Her araç kendi container'ında çalışır; Jenkins image'ına Python veya Node kurulmaz.
         // reuseNode: container aynı workspace'i kullanır, checkout edilen kodu görür.
-        stage('Backend: Unit Test') {
-            agent {
-                docker {
-                    image 'python:3.13-slim'
-                    reuseNode true
-                }
-            }
-            steps {
-                dir('app/backend') {
-                    sh 'pip install --no-cache-dir --root-user-action=ignore -r requirements-dev.txt'
-                    sh 'pytest --junitxml=reports/junit.xml'
-                }
-            }
-        }
+        // Bir taraftaki aşamalar aynı container'da sırayla çalışır; bağımlılıklar bir kez kurulur.
+        stage('Test') {
+            parallel {
+                stage('Backend') {
+                    agent {
+                        docker {
+                            image 'python:3.13-slim'
+                            reuseNode true
+                        }
+                    }
+                    stages {
+                        stage('Backend: Unit Test') {
+                            steps {
+                                dir('app/backend') {
+                                    sh 'pip install --no-cache-dir --root-user-action=ignore -r requirements-dev.txt'
+                                    sh 'pytest --junitxml=reports/junit.xml'
+                                }
+                            }
+                        }
 
-        stage('Frontend: Unit Test') {
-            agent {
-                docker {
-                    image 'node:24-alpine'
-                    reuseNode true
+                        // Koda küçük hatalar eklenir; testler bunların yeterince çoğunu yakalamazsa build kırılır
+                        stage('Backend: Mutation Test') {
+                            steps {
+                                dir('app/backend') {
+                                    sh 'mkdir -p reports/mutation'
+                                    sh 'cosmic-ray init cosmic-ray.toml reports/mutation/session.sqlite'
+                                    // Testler hatasız kodda geçmiyorsa sonuçlar anlamsızdır; önce bu doğrulanır
+                                    sh 'cosmic-ray baseline cosmic-ray.toml'
+                                    sh 'cosmic-ray exec cosmic-ray.toml reports/mutation/session.sqlite'
+                                    // Log'da sadece hayatta kalan mutant'lar ve değişiklikleri görünür
+                                    sh 'cr-report reports/mutation/session.sqlite --surviving-only --show-diff'
+                                    sh 'cr-html reports/mutation/session.sqlite > reports/mutation/index.html'
+                                    // Mutant'ların %10'undan fazlası hayatta kalırsa (skor < %90) build kırılır
+                                    sh 'cr-rate reports/mutation/session.sqlite --fail-over 10'
+                                }
+                            }
+                        }
+                    }
                 }
-            }
-            steps {
-                dir('app/frontend') {
-                    sh 'npm ci --no-audit --no-fund'
-                    sh 'npx vitest run --reporter=default --reporter=junit --outputFile.junit=reports/junit.xml'
+
+                stage('Frontend') {
+                    agent {
+                        docker {
+                            image 'node:24-alpine'
+                            reuseNode true
+                        }
+                    }
+                    stages {
+                        stage('Frontend: Unit Test') {
+                            steps {
+                                dir('app/frontend') {
+                                    sh 'npm ci --no-audit --no-fund'
+                                    sh 'npx vitest run --reporter=default --reporter=junit --outputFile.junit=reports/junit.xml'
+                                }
+                            }
+                        }
+
+                        // Eşik stryker.config.mjs içindeki thresholds.break değeridir
+                        stage('Frontend: Mutation Test') {
+                            steps {
+                                dir('app/frontend') {
+                                    sh 'npx stryker run'
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -82,6 +123,24 @@ pipeline {
             // Gitleaks raporunda her bulgu başarısız bir test olarak görünür
             junit testResults: 'reports/gitleaks.xml, app/backend/reports/junit.xml, app/frontend/reports/junit.xml',
                 allowEmptyResults: true
+
+            // Mutation raporları build sayfasının sol menüsünde link olarak görünür
+            publishHTML(target: [
+                reportName: 'Backend Mutation Report',
+                reportDir: 'app/backend/reports/mutation',
+                reportFiles: 'index.html',
+                keepAll: true,
+                alwaysLinkToLastBuild: true,
+                allowMissing: true
+            ])
+            publishHTML(target: [
+                reportName: 'Frontend Mutation Report',
+                reportDir: 'app/frontend/reports/mutation',
+                reportFiles: 'index.html',
+                keepAll: true,
+                alwaysLinkToLastBuild: true,
+                allowMissing: true
+            ])
         }
     }
 }
