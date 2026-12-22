@@ -21,6 +21,9 @@ coverage/
 npm-debug.log*
 .stryker-tmp/
 
+# SonarQube scanner çalışma klasörü
+.scannerwork/
+
 # Vagrant (VM durumu ve Ansible'ın SSH anahtarı)
 .vagrant/
 *.box

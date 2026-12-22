@@ -61,7 +61,9 @@ pipeline {
                             steps {
                                 dir('app/backend') {
                                     sh 'pip install --no-cache-dir --root-user-action=ignore -r requirements-dev.txt'
-                                    sh 'pytest --junitxml=reports/junit.xml'
+                                    // Coverage testlerle aynı çalıştırmada ölçülür; toplam %80'in altındaysa
+                                    // (.coveragerc: fail_under) aşama kırılır. XML raporu Sonar için.
+                                    sh 'pytest --junitxml=reports/junit.xml --cov --cov-report=term --cov-report=xml:reports/coverage.xml'
                                 }
                             }
                         }
@@ -98,7 +100,8 @@ pipeline {
                             steps {
                                 dir('app/frontend') {
                                     sh 'npm ci --no-audit --no-fund'
-                                    sh 'npx vitest run --reporter=default --reporter=junit --outputFile.junit=reports/junit.xml'
+                                    // Coverage eşikleri vite.config.js içinde (%80); lcov raporu Sonar için
+                                    sh 'npx vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=reports/junit.xml'
                                 }
                             }
                         }
@@ -113,6 +116,46 @@ pipeline {
                         }
                     }
                 }
+            }
+        }
+
+        // Statik analiz (SAST): kod çalıştırılmadan güvenlik açığı, bug ve code smell aranır.
+        // Unit test aşamalarının coverage raporları da buradan Sonar'a gönderilir.
+        // Proje ayarları: sonar-project.properties
+        stage('SAST: SonarQube') {
+            agent {
+                docker {
+                    image 'sonarsource/sonar-scanner-cli:12.5.0.4351_8.5.0'
+                    // Image'ın entrypoint'i yerine Jenkins'in kendi komutları çalışır
+                    args '--entrypoint='
+                    reuseNode true
+                }
+            }
+            environment {
+                SONAR_HOST_URL = 'https://sonarcloud.io'
+                // Log'da maskelenir
+                SONAR_TOKEN = credentials('sonarcloud-token')
+                // Sonar değişen satırları git geçmişinden bulur; repoyu okuyabilmesi için
+                GIT_CONFIG_COUNT = '1'
+                GIT_CONFIG_KEY_0 = 'safe.directory'
+                GIT_CONFIG_VALUE_0 = "${WORKSPACE}"
+            }
+            steps {
+                // Tek tırnak: değişkenleri Groovy değil shell açar, token komut satırına yazılmaz.
+                // PR'da sadece PR'ın değiştirdiği kod değerlendirilir; bunun için hedef branch
+                // (main) yerelde olmalı. Checkout sadece PR'ın kendi commit'lerini çeker.
+                // sonar.qualitygate.wait: scanner Quality Gate sonucunu bekler, geçmezse aşama kırılır.
+                sh '''
+                    if [ -n "$CHANGE_ID" ]; then
+                        git fetch --no-tags origin "+refs/heads/$CHANGE_TARGET:refs/remotes/origin/$CHANGE_TARGET"
+                        set -- -Dsonar.pullrequest.key="$CHANGE_ID" \
+                               -Dsonar.pullrequest.branch="$CHANGE_BRANCH" \
+                               -Dsonar.pullrequest.base="$CHANGE_TARGET"
+                    else
+                        set -- -Dsonar.branch.name="$BRANCH_NAME"
+                    fi
+                    sonar-scanner -Dsonar.qualitygate.wait=true "$@"
+                '''
             }
         }
     }
