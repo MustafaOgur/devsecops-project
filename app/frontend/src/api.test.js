@@ -61,13 +61,22 @@ describe("api", () => {
       },
     });
 
-    const result = await deleteTodo(5);
+    const result = await deleteTodo(1);
 
     const [url, options] = fetchMock.mock.calls[0];
-    expect(url).toBe("http://api.test/api/todos/5");
+    expect(url).toBe("http://api.test/api/todos/1");
     expect(options.method).toBe("DELETE");
     expect(result).toBeNull();
   });
+
+  it.each(["../admin", "1/../2", 0, -1, 1.5, undefined])(
+    "id pozitif tam sayı değilse (%s) istek atmadan hata fırlatır",
+    async (id) => {
+      await expect(deleteTodo(id)).rejects.toThrow("Geçersiz görev id'si");
+      await expect(updateTodo(id, { completed: true })).rejects.toThrow("Geçersiz görev id'si");
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("config.js'te adres yoksa aynı origin'e istek atar", async () => {
     const appConfig = window.APP_CONFIG;
