@@ -99,7 +99,9 @@ pipeline {
                         stage('Frontend: Unit Test') {
                             steps {
                                 dir('app/frontend') {
-                                    sh 'npm ci --no-audit --no-fund'
+                                    // --ignore-scripts: paketlerin kurulum script'leri çalışmaz. Build container'ı
+                                    // Jenkins'in volume'lerini (Docker socket dahil) gördüğü için CI'da özellikle önemli.
+                                    sh 'npm ci --ignore-scripts --no-audit --no-fund'
                                     // Coverage eşikleri vite.config.js içinde (%80); lcov raporu Sonar için
                                     sh 'npx vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=reports/junit.xml'
                                 }
