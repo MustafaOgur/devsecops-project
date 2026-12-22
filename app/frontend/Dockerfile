@@ -4,7 +4,9 @@ FROM node:24-alpine AS build
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci
+# --ignore-scripts: paketlerin kurulum script'leri (postinstall vb.) çalışmaz;
+# ele geçirilmiş bir paket image build sırasında kod çalıştıramaz
+RUN npm ci --ignore-scripts
 
 COPY . .
 RUN npm run build
