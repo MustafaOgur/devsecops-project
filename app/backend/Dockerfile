@@ -5,9 +5,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Kod değişince bağımlılıklar yeniden kurulmasın diye önce requirements kopyalanır
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Kod değişince bağımlılıklar yeniden kurulmasın diye önce kilit dosyası kopyalanır.
+# requirements.lock: requirements.txt'ten üretilir; tüm paketlerin (dolaylı olanlar dahil) sürümü ve hash'i.
+#   docker run --rm -v "$PWD:/w" -w /w python:3.13-slim sh -c "pip install pip-tools && \
+#     pip-compile --generate-hashes --allow-unsafe --strip-extras --no-emit-index-url -o requirements.lock requirements.txt"
+# --require-hashes: içeriği değişmiş bir paket kurulmaz
+# --only-binary: sadece hazır wheel'ler kurulur, kaynak paketlerin kurulum script'i (setup.py) çalışmaz
+COPY requirements.lock .
+RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.lock
 
 COPY alembic.ini .
 COPY migrations ./migrations
