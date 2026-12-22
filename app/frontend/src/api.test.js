@@ -37,6 +37,7 @@ describe("api", () => {
     const [url, options] = fetchMock.mock.calls[0];
     expect(url).toBe("http://api.test/api/todos");
     expect(options.method).toBe("POST");
+    expect(options.headers).toEqual({ "Content-Type": "application/json" });
     expect(JSON.parse(options.body)).toEqual({ title: "süt al" });
   });
 
@@ -66,6 +67,19 @@ describe("api", () => {
     expect(url).toBe("http://api.test/api/todos/5");
     expect(options.method).toBe("DELETE");
     expect(result).toBeNull();
+  });
+
+  it("config.js'te adres yoksa aynı origin'e istek atar", async () => {
+    const appConfig = window.APP_CONFIG;
+    delete window.APP_CONFIG;
+    vi.resetModules();
+    const api = await import("./api.js");
+    window.APP_CONFIG = appConfig;
+    mockResponse(200, []);
+
+    await api.listTodos();
+
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/todos");
   });
 
   it("başarısız yanıtta status koduyla hata fırlatır", async () => {

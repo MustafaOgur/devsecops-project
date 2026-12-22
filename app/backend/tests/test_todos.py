@@ -35,6 +35,12 @@ def test_create_todo_rejects_invalid_title(client, payload):
     assert response.status_code == 422
 
 
+def test_create_todo_accepts_min_length_title(client):
+    response = client.post(URL, json={"title": "x"})
+
+    assert response.status_code == 201
+
+
 def test_create_todo_accepts_max_length_title(client):
     response = client.post(URL, json={"title": "x" * 200})
 
@@ -70,6 +76,7 @@ def test_get_todo_returns_404_when_missing(client):
     response = client.get(f"{URL}/999")
 
     assert response.status_code == 404
+    assert response.json() == {"detail": "Todo not found"}
 
 
 def test_update_todo_changes_only_completed(client):
