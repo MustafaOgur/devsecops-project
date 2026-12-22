@@ -11,9 +11,12 @@ from app.routers import ops, todos
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    yield
-    # SIGTERM'de uvicorn açık istekleri bitirir, ardından veritabanı bağlantıları kapatılır
-    engine.dispose()
+    try:
+        yield
+    finally:
+        # SIGTERM'de uvicorn açık istekleri bitirir, ardından veritabanı bağlantıları kapatılır.
+        # finally: uygulama bir hatayla kapansa da bağlantılar kapatılır.
+        engine.dispose()
 
 
 app = FastAPI(title="Todo API", lifespan=lifespan)
