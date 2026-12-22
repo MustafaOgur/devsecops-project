@@ -1,0 +1,24 @@
+# Mutation testing (https://cosmic-ray.readthedocs.io)
+# Koda küçük hatalar eklenir ve her biri için testler çalıştırılır;
+# testlerin hatayı yakalayıp yakalamadığı ölçülür.
+#
+# Çalıştırma (app/backend içinde):
+#   mkdir -p reports/mutation
+#   cosmic-ray init cosmic-ray.toml reports/mutation/session.sqlite
+#   cosmic-ray baseline cosmic-ray.toml
+#   cosmic-ray exec cosmic-ray.toml reports/mutation/session.sqlite
+#   cr-report reports/mutation/session.sqlite --surviving-only --show-diff
+
+[cosmic-ray]
+# İş kuralları: endpoint'ler ve girdi doğrulama.
+# database.py, config.py, models.py ve main.py bağlantı ve altyapı ayarlarıdır;
+# unit testler kendi SQLite veritabanını kullandığı için bu ayarları doğrulayamaz.
+module-path = ["app/routers", "app/schemas.py"]
+excluded-modules = []
+# Takılan (sonsuz döngüye giren) bir mutant bu süre sonunda durdurulur ve yakalanmış sayılır
+timeout = 30.0
+# -x: ilk kırılan testte durur, mutant'ın yakalandığı anlaşılınca kalan testler çalışmaz
+test-command = "python -m pytest -x -q -p no:cacheprovider"
+
+[cosmic-ray.distributor]
+name = "local"

@@ -2,6 +2,8 @@ node_modules/
 dist/
 coverage/
 reports/
+.stryker-tmp/
+stryker.config.mjs
 .env*
 Dockerfile
 .dockerignore

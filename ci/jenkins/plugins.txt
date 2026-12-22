@@ -9,3 +9,4 @@ timestamper
 ws-cleanup
 junit
 coverage
+htmlpublisher

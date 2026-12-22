@@ -19,6 +19,7 @@ node_modules/
 dist/
 coverage/
 npm-debug.log*
+.stryker-tmp/
 
 # Vagrant (VM durumu ve Ansible'ın SSH anahtarı)
 .vagrant/

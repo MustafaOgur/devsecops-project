@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,6 +23,16 @@ describe("App", () => {
     expect(screen.queryByText("Yükleniyor...")).not.toBeInTheDocument();
   });
 
+  it("liste gelene kadar yükleniyor mesajını gösterir", () => {
+    listTodos.mockReturnValue(new Promise(() => {}));
+
+    render(<App />);
+
+    expect(screen.getByText("Yükleniyor...")).toBeInTheDocument();
+    expect(screen.queryByText("Henüz görev yok.")).not.toBeInTheDocument();
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+  });
+
   it("görevleri ve tamamlanma durumlarını listeler", async () => {
     listTodos.mockResolvedValue([bread, milk]);
 
@@ -30,6 +40,9 @@ describe("App", () => {
 
     expect(await screen.findByRole("checkbox", { name: "ekmek al" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "süt al" })).not.toBeChecked();
+    expect(screen.getByText("ekmek al").closest("label")).toHaveClass("done");
+    expect(screen.getByText("süt al").closest("label")).not.toHaveClass("done");
+    expect(screen.queryByText("Henüz görev yok.")).not.toBeInTheDocument();
   });
 
   it("liste yüklenemezse hatayı gösterir", async () => {
@@ -58,6 +71,16 @@ describe("App", () => {
     expect(input).toHaveValue("");
   });
 
+  it("form gönderilince sayfayı yenilemez", async () => {
+    render(<App />);
+    await screen.findByText("Henüz görev yok.");
+
+    // fireEvent, preventDefault çağrıldıysa false döner
+    const notPrevented = fireEvent.submit(screen.getByLabelText("Yeni görev").form);
+
+    expect(notPrevented).toBe(false);
+  });
+
   it("boş görev için istek göndermez", async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -83,9 +106,26 @@ describe("App", () => {
     expect(input).toHaveValue("çay al");
   });
 
-  it("onay kutusu tıklanınca görevi günceller", async () => {
+  it("sonraki işlem başarılı olunca önceki hatayı temizler", async () => {
     const user = userEvent.setup();
-    listTodos.mockResolvedValue([milk]);
+    createTodo
+      .mockRejectedValueOnce(new Error("İstek başarısız oldu (500)"))
+      .mockResolvedValueOnce({ id: 3, title: "çay al", completed: false });
+    render(<App />);
+    await screen.findByText("Henüz görev yok.");
+
+    await user.type(screen.getByLabelText("Yeni görev"), "çay al");
+    await user.click(screen.getByRole("button", { name: "Ekle" }));
+    await screen.findByRole("alert");
+    await user.click(screen.getByRole("button", { name: "Ekle" }));
+
+    await screen.findByText("çay al");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("onay kutusu tıklanınca sadece o görevi günceller", async () => {
+    const user = userEvent.setup();
+    listTodos.mockResolvedValue([bread, milk]);
     updateTodo.mockResolvedValue({ ...milk, completed: true });
     render(<App />);
 
@@ -95,21 +135,25 @@ describe("App", () => {
     await waitFor(() =>
       expect(screen.getByRole("checkbox", { name: "süt al" })).toBeChecked(),
     );
+    expect(screen.getByText("ekmek al")).toBeInTheDocument();
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
   });
 
-  it("Sil tıklanınca görevi listeden kaldırır", async () => {
+  it("Sil tıklanınca sadece o görevi listeden kaldırır", async () => {
     const user = userEvent.setup();
-    listTodos.mockResolvedValue([milk]);
+    listTodos.mockResolvedValue([bread, milk]);
     deleteTodo.mockResolvedValue(null);
     render(<App />);
     await screen.findByText("süt al");
 
-    await user.click(screen.getByRole("button", { name: "Sil" }));
+    const milkItem = screen.getByText("süt al").closest("li");
+    await user.click(within(milkItem).getByRole("button", { name: "Sil" }));
 
     await waitFor(() =>
       expect(screen.queryByText("süt al")).not.toBeInTheDocument(),
     );
     expect(deleteTodo).toHaveBeenCalledWith(1);
+    expect(screen.getByText("ekmek al")).toBeInTheDocument();
   });
 
   it("silme başarısız olursa görevi listede tutar", async () => {
