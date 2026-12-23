@@ -43,6 +43,44 @@ pipeline {
             }
         }
 
+        // Bağımlılık taraması (SCA): kullanılan paketlerde bilinen açık (CVE) aranır.
+        // Testlerden önce çalışır: kısa sürer, açık varsa ağır aşamalar beklenmez.
+        stage('SCA: Trivy') {
+            agent {
+                docker {
+                    // Tag ile birlikte digest: tag sonradan başka bir image'a taşınsa da bu image çekilir
+                    image 'ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
+                    // Açık veritabanı (~150 MB) volume'da saklanır; her build'de yeniden indirilmez
+                    args '--entrypoint= -v devsecops-trivy-cache:/trivy-cache'
+                    reuseNode true
+                }
+            }
+            environment {
+                TRIVY_CACHE_DIR = '/trivy-cache'
+            }
+            steps {
+                sh 'mkdir -p reports/sca'
+                // Backend: paketlerin tam listesi requirements.lock (image) ve requirements-dev.lock (test araçları)
+                // dosyalarındadır; Trivy bu dosya adlarını kendiliğinden tanımadığı için file-patterns ile
+                // tanıtılır. requirements.txt aynı paketlerin alt kümesi olduğu için atlanır.
+                // Geliştirme paketleri canlı image'a girmez ama CI'da ve geliştirici makinesinde çalışır;
+                // bu yüzden iki tarafta da taramaya dahildir.
+                sh '''
+                    trivy fs --scanners vuln --include-dev-deps \
+                        --file-patterns 'pip:requirements(-dev)?\\.lock$' \
+                        --skip-files app/backend/requirements.txt \
+                        --no-progress --format json --output reports/sca/trivy.json .
+                '''
+                // Tüm bulgular log'da ve HTML raporda görünür
+                sh 'trivy convert --format table reports/sca/trivy.json'
+                sh 'trivy convert --format template --template @/contrib/html.tpl --output reports/sca/index.html reports/sca/trivy.json'
+                // Test Result'ta sadece build'i kıran bulgular yer alır
+                sh 'trivy convert --severity HIGH,CRITICAL --format template --template @/contrib/junit.tpl --output reports/sca/trivy.xml reports/sca/trivy.json'
+                // HIGH veya CRITICAL açık varsa aşama kırılır
+                sh 'trivy convert --severity HIGH,CRITICAL --exit-code 1 --format table reports/sca/trivy.json > /dev/null'
+            }
+        }
+
         // Backend ve frontend birbirinden bağımsız; aynı anda çalışırlar.
         // Her araç kendi container'ında çalışır; Jenkins image'ına Python veya Node kurulmaz.
         // reuseNode: container aynı workspace'i kullanır, checkout edilen kodu görür.
@@ -60,7 +98,10 @@ pipeline {
                         stage('Backend: Unit Test') {
                             steps {
                                 dir('app/backend') {
-                                    sh 'pip install --no-cache-dir --root-user-action=ignore -r requirements-dev.txt'
+                                    // --require-hashes: içeriği değişmiş bir paket kurulmaz
+                                    // --only-binary: paketlerin kurulum script'i (setup.py) çalışmaz. Tek istisna yattag
+                                    // (cosmic-ray'in bağımlılığı): hazır wheel'i yayınlanmıyor, kaynaktan kurulur.
+                                    sh 'pip install --no-cache-dir --root-user-action=ignore --require-hashes --only-binary :all: --no-binary yattag -r requirements-dev.lock'
                                     // Coverage testlerle aynı çalıştırmada ölçülür; toplam %80'in altındaysa
                                     // (.coveragerc: fail_under) aşama kırılır. XML raporu Sonar için.
                                     sh 'pytest --junitxml=reports/junit.xml --cov --cov-report=term --cov-report=xml:reports/coverage.xml'
@@ -166,8 +207,18 @@ pipeline {
         always {
             // Test sonuçları build sayfasında "Test Result" olarak görünür
             // Gitleaks raporunda her bulgu başarısız bir test olarak görünür
-            junit testResults: 'reports/gitleaks.xml, app/backend/reports/junit.xml, app/frontend/reports/junit.xml',
+            junit testResults: 'reports/gitleaks.xml, reports/sca/trivy.xml, app/backend/reports/junit.xml, app/frontend/reports/junit.xml',
                 allowEmptyResults: true
+
+            // Bağımlılık taramasının tüm seviyelerdeki bulguları
+            publishHTML(target: [
+                reportName: 'SCA Report',
+                reportDir: 'reports/sca',
+                reportFiles: 'index.html',
+                keepAll: true,
+                alwaysLinkToLastBuild: true,
+                allowMissing: true
+            ])
 
             // Mutation raporları build sayfasının sol menüsünde link olarak görünür
             publishHTML(target: [

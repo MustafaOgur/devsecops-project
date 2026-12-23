@@ -12,6 +12,7 @@ coverage.xml
 htmlcov/
 pytest.ini
 requirements-dev.txt
+requirements-dev.lock
 ruff.toml
 cosmic-ray.toml
 Dockerfile
