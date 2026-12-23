@@ -60,14 +60,14 @@ pipeline {
             }
             steps {
                 sh 'mkdir -p reports/sca'
-                // Backend: image'a kurulan paketlerin tam listesi requirements.lock'tadır; Trivy bu dosya adını
-                // kendiliğinden tanımadığı için file-patterns ile tanıtılır. requirements.txt aynı paketlerin
-                // alt kümesi olduğu için atlanır.
-                // Frontend: geliştirme paketleri canlı image'a girmez ama CI'da ve geliştirici makinesinde çalışır;
-                // bu yüzden taramaya dahildir.
+                // Backend: paketlerin tam listesi requirements.lock (image) ve requirements-dev.lock (test araçları)
+                // dosyalarındadır; Trivy bu dosya adlarını kendiliğinden tanımadığı için file-patterns ile
+                // tanıtılır. requirements.txt aynı paketlerin alt kümesi olduğu için atlanır.
+                // Geliştirme paketleri canlı image'a girmez ama CI'da ve geliştirici makinesinde çalışır;
+                // bu yüzden iki tarafta da taramaya dahildir.
                 sh '''
                     trivy fs --scanners vuln --include-dev-deps \
-                        --file-patterns 'pip:requirements\\.lock$' \
+                        --file-patterns 'pip:requirements(-dev)?\\.lock$' \
                         --skip-files app/backend/requirements.txt \
                         --no-progress --format json --output reports/sca/trivy.json .
                 '''
@@ -98,7 +98,10 @@ pipeline {
                         stage('Backend: Unit Test') {
                             steps {
                                 dir('app/backend') {
-                                    sh 'pip install --no-cache-dir --root-user-action=ignore -r requirements-dev.txt'
+                                    // --require-hashes: içeriği değişmiş bir paket kurulmaz
+                                    // --only-binary: paketlerin kurulum script'i (setup.py) çalışmaz. Tek istisna yattag
+                                    // (cosmic-ray'in bağımlılığı): hazır wheel'i yayınlanmıyor, kaynaktan kurulur.
+                                    sh 'pip install --no-cache-dir --root-user-action=ignore --require-hashes --only-binary :all: --no-binary yattag -r requirements-dev.lock'
                                     // Coverage testlerle aynı çalıştırmada ölçülür; toplam %80'in altındaysa
                                     // (.coveragerc: fail_under) aşama kırılır. XML raporu Sonar için.
                                     sh 'pytest --junitxml=reports/junit.xml --cov --cov-report=term --cov-report=xml:reports/coverage.xml'
