@@ -215,10 +215,11 @@ pipeline {
                     env.IMAGE_TAG = sh(script: 'git rev-parse --short=12 HEAD', returnStdout: true).trim()
                 }
                 // --pull: base image'ın güncel hali (güvenlik düzeltmeleriyle) kullanılır
+                // --no-cache: her adım yeniden çalışır; cache'teki apk upgrade sonucu yeni düzeltmeleri içermez
                 // Label'lar image'ın hangi repodan ve hangi commit'ten üretildiğini gösterir
                 sh '''
                     for app in backend frontend; do
-                        docker build --pull \
+                        docker build --pull --no-cache \
                             --label org.opencontainers.image.source=https://github.com/MustafaOgur/devsecops-project \
                             --label org.opencontainers.image.revision="$(git rev-parse HEAD)" \
                             -t "$IMAGE_PREFIX-$app:$IMAGE_TAG" "app/$app"

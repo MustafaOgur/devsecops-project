@@ -11,8 +11,10 @@ WORKDIR /app
 #     pip-compile --generate-hashes --allow-unsafe --strip-extras --no-emit-index-url -o requirements.lock requirements.txt"
 # --require-hashes: içeriği değişmiş bir paket kurulmaz
 # --only-binary: sadece hazır wheel'ler kurulur, kaynak paketlerin kurulum script'i (setup.py) çalışmaz
+# pip uninstall: uygulama çalışırken pip'e ihtiyaç duymaz, açıkları da image'a taşınmaz
 COPY requirements.lock .
-RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.lock
+RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.lock \
+    && pip uninstall -y --root-user-action=ignore pip
 
 COPY alembic.ini .
 COPY migrations ./migrations
