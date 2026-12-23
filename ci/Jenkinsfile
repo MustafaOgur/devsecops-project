@@ -11,6 +11,11 @@ pipeline {
         skipDefaultCheckout(true)
     }
 
+    environment {
+        // Image adları: <IMAGE_PREFIX>-backend ve <IMAGE_PREFIX>-frontend
+        IMAGE_PREFIX = 'docker.io/mustafaoqr/devsecops'
+    }
+
     stages {
         stage('Checkout') {
             steps {
@@ -78,6 +83,32 @@ pipeline {
                 sh 'trivy convert --severity HIGH,CRITICAL --format template --template @/contrib/junit.tpl --output reports/sca/trivy.xml reports/sca/trivy.json'
                 // HIGH veya CRITICAL açık varsa aşama kırılır
                 sh 'trivy convert --severity HIGH,CRITICAL --exit-code 1 --format table reports/sca/trivy.json > /dev/null'
+            }
+        }
+
+        // Ayar taraması: app/ altındaki Dockerfile'larda yanlış ayar aranır (ör. root ile çalışan container).
+        // Sadece dosyalar okunur, image gerekmez; bu yüzden build'den önce çalışır.
+        stage('Config Scan: Trivy') {
+            agent {
+                docker {
+                    image 'ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
+                    args '--entrypoint= -v devsecops-trivy-cache:/trivy-cache'
+                    reuseNode true
+                }
+            }
+            environment {
+                TRIVY_CACHE_DIR = '/trivy-cache'
+            }
+            steps {
+                sh 'mkdir -p reports/config'
+                sh 'trivy config --format json --output reports/config/trivy.json app'
+                // Tüm bulgular log'da ve HTML raporda görünür
+                sh 'trivy convert --format table reports/config/trivy.json'
+                sh 'trivy convert --format template --template @/contrib/html.tpl --output reports/config/index.html reports/config/trivy.json'
+                // Test Result'ta sadece build'i kıran bulgular yer alır
+                sh 'trivy convert --severity HIGH,CRITICAL --format template --template @/contrib/junit.tpl --output reports/config/trivy.xml reports/config/trivy.json'
+                // HIGH veya CRITICAL bulgu varsa aşama kırılır
+                sh 'trivy convert --severity HIGH,CRITICAL --exit-code 1 --format table reports/config/trivy.json > /dev/null'
             }
         }
 
@@ -201,13 +232,96 @@ pipeline {
                 '''
             }
         }
+
+        // Image'lar bir kez build edilir; taranan image ile Docker Hub'a gönderilen aynıdır.
+        stage('Image Build') {
+            steps {
+                script {
+                    // Etiket commit numarasıdır: çalışan image'ın hangi koddan üretildiği bellidir
+                    env.IMAGE_TAG = sh(script: 'git rev-parse --short=12 HEAD', returnStdout: true).trim()
+                }
+                // --pull: base image'ın güncel hali (güvenlik düzeltmeleriyle) kullanılır
+                // --no-cache: her adım yeniden çalışır; cache'teki apk upgrade sonucu yeni düzeltmeleri içermez
+                // Label'lar image'ın hangi repodan ve hangi commit'ten üretildiğini gösterir
+                sh '''
+                    for app in backend frontend; do
+                        docker build --pull --no-cache \
+                            --label org.opencontainers.image.source=https://github.com/MustafaOgur/devsecops-project \
+                            --label org.opencontainers.image.revision="$(git rev-parse HEAD)" \
+                            -t "$IMAGE_PREFIX-$app:$IMAGE_TAG" "app/$app"
+                    done
+                '''
+            }
+        }
+
+        // Image'ın içinde kurulu olan her şey taranır: işletim sistemi paketleri ve uygulama paketleri.
+        stage('Image Scan: Trivy') {
+            agent {
+                docker {
+                    image 'ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
+                    args '--entrypoint= -v devsecops-trivy-cache:/trivy-cache'
+                    reuseNode true
+                }
+            }
+            environment {
+                TRIVY_CACHE_DIR = '/trivy-cache'
+            }
+            steps {
+                sh 'mkdir -p reports/image'
+                // --image-src docker: sadece bu build'de üretilen yerel image taranır, registry'den çekilmez.
+                // HTML raporda tüm bulgular yer alır.
+                sh '''
+                    for app in backend frontend; do
+                        trivy image --image-src docker --scanners vuln --no-progress \
+                            --format template --template @/contrib/html.tpl \
+                            --output "reports/image/$app.html" "$IMAGE_PREFIX-$app:$IMAGE_TAG"
+                    done
+                '''
+                // Düzeltmesi yayınlanmış HIGH veya CRITICAL açık varsa aşama kırılır (--ignore-unfixed:
+                // düzeltmesi olmayanlar sadece HTML raporda kalır). Biri kırılsa da iki image da taranır.
+                sh '''
+                    status=0
+                    for app in backend frontend; do
+                        trivy image --image-src docker --scanners vuln --no-progress \
+                            --ignore-unfixed --severity HIGH,CRITICAL \
+                            --format json --output "reports/image/$app.json" "$IMAGE_PREFIX-$app:$IMAGE_TAG"
+                        trivy convert --format template --template @/contrib/junit.tpl \
+                            --output "reports/image/$app.xml" "reports/image/$app.json"
+                        trivy convert --format table --exit-code 1 "reports/image/$app.json" || status=1
+                    done
+                    exit $status
+                '''
+            }
+        }
+
+        // Sadece main'de çalışır: merge edilmemiş kod registry'ye gitmez.
+        stage('Image Push: Docker Hub') {
+            when {
+                branch 'main'
+            }
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USER', passwordVariable: 'DOCKERHUB_TOKEN')]) {
+                    // DOCKER_CONFIG: giriş bilgisi geçici klasöre yazılır ve aşama sonunda silinir.
+                    // --password-stdin: token komut satırında görünmez.
+                    sh '''
+                        export DOCKER_CONFIG="$(mktemp -d)"
+                        trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+                        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin
+                        for app in backend frontend; do
+                            docker push "$IMAGE_PREFIX-$app:$IMAGE_TAG"
+                        done
+                    '''
+                }
+            }
+        }
     }
 
     post {
         always {
             // Test sonuçları build sayfasında "Test Result" olarak görünür
             // Gitleaks raporunda her bulgu başarısız bir test olarak görünür
-            junit testResults: 'reports/gitleaks.xml, reports/sca/trivy.xml, app/backend/reports/junit.xml, app/frontend/reports/junit.xml',
+            junit testResults: 'reports/gitleaks.xml, reports/sca/trivy.xml, reports/config/trivy.xml, reports/image/*.xml, app/backend/reports/junit.xml, app/frontend/reports/junit.xml',
                 allowEmptyResults: true
 
             // Bağımlılık taramasının tüm seviyelerdeki bulguları
@@ -215,6 +329,27 @@ pipeline {
                 reportName: 'SCA Report',
                 reportDir: 'reports/sca',
                 reportFiles: 'index.html',
+                keepAll: true,
+                alwaysLinkToLastBuild: true,
+                allowMissing: true
+            ])
+
+            // Ayar taramasının tüm seviyelerdeki bulguları
+            publishHTML(target: [
+                reportName: 'Config Scan Report',
+                reportDir: 'reports/config',
+                reportFiles: 'index.html',
+                keepAll: true,
+                alwaysLinkToLastBuild: true,
+                allowMissing: true
+            ])
+
+            // Image taramasının tüm bulguları (düzeltmesi olmayanlar dahil)
+            publishHTML(target: [
+                reportName: 'Image Scan Report',
+                reportDir: 'reports/image',
+                reportFiles: 'backend.html,frontend.html',
+                reportTitles: 'Backend,Frontend',
                 keepAll: true,
                 alwaysLinkToLastBuild: true,
                 allowMissing: true
@@ -237,6 +372,13 @@ pipeline {
                 alwaysLinkToLastBuild: true,
                 allowMissing: true
             ])
+
+            // Bu build'in image'ları diskte birikmesin; build önbelleği kalır
+            script {
+                if (env.IMAGE_TAG) {
+                    sh 'docker rmi "$IMAGE_PREFIX-backend:$IMAGE_TAG" "$IMAGE_PREFIX-frontend:$IMAGE_TAG" || true'
+                }
+            }
         }
     }
 }

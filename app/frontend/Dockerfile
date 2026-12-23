@@ -12,11 +12,16 @@ COPY . .
 RUN npm run build
 
 # 2. aşama: sadece build çıktısını Nginx ile servis et (root olmadan, 8080 portunda)
-FROM nginxinc/nginx-unprivileged:1.30-alpine
+FROM nginx:1.30-alpine
 
-# Base image'dan sonra yayınlanan güvenlik düzeltmelerini al, sonra tekrar root olmayan kullanıcıya dön
-USER root
-RUN apk upgrade --no-cache
+# apk upgrade: base image'dan sonra yayınlanan güvenlik düzeltmelerini alır
+# Nginx'in root olmadan çalışması için:
+#   - user satırı silinir (sadece root ile başlarken geçerlidir)
+#   - pid dosyası herkesin yazabildiği /tmp altına alınır
+#   - geçici dosya klasörü nginx kullanıcısına (101) verilir
+RUN apk upgrade --no-cache \
+    && sed -i -e '/^user /d' -e 's,^pid .*,pid /tmp/nginx.pid;,' /etc/nginx/nginx.conf \
+    && chown -R 101:101 /var/cache/nginx
 USER 101
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
