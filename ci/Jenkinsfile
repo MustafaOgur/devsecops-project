@@ -86,6 +86,32 @@ pipeline {
             }
         }
 
+        // Ayar taraması: app/ altındaki Dockerfile'larda yanlış ayar aranır (ör. root ile çalışan container).
+        // Sadece dosyalar okunur, image gerekmez; bu yüzden build'den önce çalışır.
+        stage('Config Scan: Trivy') {
+            agent {
+                docker {
+                    image 'ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
+                    args '--entrypoint= -v devsecops-trivy-cache:/trivy-cache'
+                    reuseNode true
+                }
+            }
+            environment {
+                TRIVY_CACHE_DIR = '/trivy-cache'
+            }
+            steps {
+                sh 'mkdir -p reports/config'
+                sh 'trivy config --format json --output reports/config/trivy.json app'
+                // Tüm bulgular log'da ve HTML raporda görünür
+                sh 'trivy convert --format table reports/config/trivy.json'
+                sh 'trivy convert --format template --template @/contrib/html.tpl --output reports/config/index.html reports/config/trivy.json'
+                // Test Result'ta sadece build'i kıran bulgular yer alır
+                sh 'trivy convert --severity HIGH,CRITICAL --format template --template @/contrib/junit.tpl --output reports/config/trivy.xml reports/config/trivy.json'
+                // HIGH veya CRITICAL bulgu varsa aşama kırılır
+                sh 'trivy convert --severity HIGH,CRITICAL --exit-code 1 --format table reports/config/trivy.json > /dev/null'
+            }
+        }
+
         // Backend ve frontend birbirinden bağımsız; aynı anda çalışırlar.
         // Her araç kendi container'ında çalışır; Jenkins image'ına Python veya Node kurulmaz.
         // reuseNode: container aynı workspace'i kullanır, checkout edilen kodu görür.
@@ -295,13 +321,23 @@ pipeline {
         always {
             // Test sonuçları build sayfasında "Test Result" olarak görünür
             // Gitleaks raporunda her bulgu başarısız bir test olarak görünür
-            junit testResults: 'reports/gitleaks.xml, reports/sca/trivy.xml, reports/image/*.xml, app/backend/reports/junit.xml, app/frontend/reports/junit.xml',
+            junit testResults: 'reports/gitleaks.xml, reports/sca/trivy.xml, reports/config/trivy.xml, reports/image/*.xml, app/backend/reports/junit.xml, app/frontend/reports/junit.xml',
                 allowEmptyResults: true
 
             // Bağımlılık taramasının tüm seviyelerdeki bulguları
             publishHTML(target: [
                 reportName: 'SCA Report',
                 reportDir: 'reports/sca',
+                reportFiles: 'index.html',
+                keepAll: true,
+                alwaysLinkToLastBuild: true,
+                allowMissing: true
+            ])
+
+            // Ayar taramasının tüm seviyelerdeki bulguları
+            publishHTML(target: [
+                reportName: 'Config Scan Report',
+                reportDir: 'reports/config',
                 reportFiles: 'index.html',
                 keepAll: true,
                 alwaysLinkToLastBuild: true,
