@@ -21,6 +21,11 @@ pipeline {
             steps {
                 cleanWs()
                 checkout scm
+                script {
+                    // Image etiketi commit numarasıdır: çalışan image'ın hangi koddan üretildiği bellidir.
+                    // Kubernetes dosyaları ve image'lar aynı etiketi kullanır.
+                    env.IMAGE_TAG = sh(script: 'git rev-parse --short=12 HEAD', returnStdout: true).trim()
+                }
             }
         }
 
@@ -86,8 +91,33 @@ pipeline {
             }
         }
 
-        // Ayar taraması: app/ altındaki Dockerfile'larda yanlış ayar aranır (ör. root ile çalışan container).
-        // Sadece dosyalar okunur, image gerekmez; bu yüzden build'den önce çalışır.
+        // Kubernetes dosyalarının cluster'a gidecek son hali üretilir (image etiketleri, namespace, ConfigMap).
+        // Kontroller tek tek dosyalara değil, bu çıktıya bakar.
+        stage('K8s: Render') {
+            agent {
+                docker {
+                    image 'registry.k8s.io/kustomize/kustomize:v5.8.1@sha256:899fcd3bc898160e62bcaf82932b0cb29ba38d16272353db2e7acbba82129429'
+                    args '--entrypoint='
+                    reuseNode true
+                }
+            }
+            steps {
+                sh 'mkdir -p reports/k8s'
+                // Bu build'in etiketi yazılır; image'ın kendisi ileride, Image Build aşamasında üretilir.
+                // Değişiklik sadece workspace'te kalır, repoya yazılmaz.
+                sh '''
+                    cd k8s
+                    /app/kustomize edit set image \
+                        "$IMAGE_PREFIX-backend:$IMAGE_TAG" \
+                        "$IMAGE_PREFIX-frontend:$IMAGE_TAG"
+                    /app/kustomize build . > ../reports/k8s/manifests.yaml
+                '''
+            }
+        }
+
+        // Ayar taraması: Dockerfile'larda ve Kubernetes dosyalarında yanlış ayar aranır (ör. root ile çalışan
+        // container, gereksiz yetki). Kurallar Trivy ile hazır gelir. Sadece dosyalar okunur, image gerekmez;
+        // bu yüzden build'den önce çalışır.
         stage('Config Scan: Trivy') {
             agent {
                 docker {
@@ -101,30 +131,22 @@ pipeline {
             }
             steps {
                 sh 'mkdir -p reports/config'
-                sh 'trivy config --format json --output reports/config/trivy.json app'
-                // Tüm bulgular log'da ve HTML raporda görünür
-                sh 'trivy convert --format table reports/config/trivy.json'
-                sh 'trivy convert --format template --template @/contrib/html.tpl --output reports/config/index.html reports/config/trivy.json'
-                // Test Result'ta sadece build'i kıran bulgular yer alır
-                sh 'trivy convert --severity HIGH,CRITICAL --format template --template @/contrib/junit.tpl --output reports/config/trivy.xml reports/config/trivy.json'
-                // HIGH veya CRITICAL bulgu varsa aşama kırılır
-                sh 'trivy convert --severity HIGH,CRITICAL --exit-code 1 --format table reports/config/trivy.json > /dev/null'
-            }
-        }
-
-        // Kubernetes dosyalarının cluster'a gidecek son hali üretilir (image etiketleri, namespace, ConfigMap).
-        // Kontroller tek tek dosyalara değil, bu çıktıya bakar.
-        stage('K8s: Render') {
-            agent {
-                docker {
-                    image 'registry.k8s.io/kustomize/kustomize:v5.8.1@sha256:899fcd3bc898160e62bcaf82932b0cb29ba38d16272353db2e7acbba82129429'
-                    args '--entrypoint='
-                    reuseNode true
-                }
-            }
-            steps {
-                sh 'mkdir -p reports/k8s'
-                sh '/app/kustomize build k8s > reports/k8s/manifests.yaml'
+                // Tüm bulgular log'da ve HTML raporda görünür; Test Result'ta sadece build'i kıranlar yer alır.
+                // HIGH veya CRITICAL bulgu varsa aşama kırılır. Biri kırılsa da iki grup da taranır.
+                sh '''
+                    status=0
+                    scan() {
+                        report="reports/config/$1"
+                        trivy config --format json --output "$report.json" "$2"
+                        trivy convert --format table "$report.json"
+                        trivy convert --format template --template @/contrib/html.tpl --output "$report.html" "$report.json"
+                        trivy convert --severity HIGH,CRITICAL --format template --template @/contrib/junit.tpl --output "$report.xml" "$report.json"
+                        trivy convert --severity HIGH,CRITICAL --exit-code 1 --format table "$report.json" > /dev/null || status=1
+                    }
+                    scan dockerfile app
+                    scan kubernetes reports/k8s
+                    exit $status
+                '''
             }
         }
 
@@ -281,10 +303,6 @@ pipeline {
         // Image'lar bir kez build edilir; taranan image ile Docker Hub'a gönderilen aynıdır.
         stage('Image Build') {
             steps {
-                script {
-                    // Etiket commit numarasıdır: çalışan image'ın hangi koddan üretildiği bellidir
-                    env.IMAGE_TAG = sh(script: 'git rev-parse --short=12 HEAD', returnStdout: true).trim()
-                }
                 // --pull: base image'ın güncel hali (güvenlik düzeltmeleriyle) kullanılır
                 // --no-cache: her adım yeniden çalışır; cache'teki apk upgrade sonucu yeni düzeltmeleri içermez
                 // Label'lar image'ın hangi repodan ve hangi commit'ten üretildiğini gösterir
@@ -366,7 +384,7 @@ pipeline {
         always {
             // Test sonuçları build sayfasında "Test Result" olarak görünür
             // Gitleaks raporunda her bulgu başarısız bir test olarak görünür
-            junit testResults: 'reports/gitleaks.xml, reports/sca/trivy.xml, reports/config/trivy.xml, reports/policy/*.xml, reports/image/*.xml, app/backend/reports/junit.xml, app/frontend/reports/junit.xml',
+            junit testResults: 'reports/gitleaks.xml, reports/sca/trivy.xml, reports/config/*.xml, reports/policy/*.xml, reports/image/*.xml, app/backend/reports/junit.xml, app/frontend/reports/junit.xml',
                 allowEmptyResults: true
 
             // Bağımlılık taramasının tüm seviyelerdeki bulguları
@@ -383,7 +401,8 @@ pipeline {
             publishHTML(target: [
                 reportName: 'Config Scan Report',
                 reportDir: 'reports/config',
-                reportFiles: 'index.html',
+                reportFiles: 'dockerfile.html,kubernetes.html',
+                reportTitles: 'Dockerfile,Kubernetes',
                 keepAll: true,
                 alwaysLinkToLastBuild: true,
                 allowMissing: true
