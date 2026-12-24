@@ -1,0 +1,26 @@
+# Tüm dosyaları tek komutla kurar: kubectl apply -k k8s
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: devsecops
+
+resources:
+  - namespace.yaml
+  - postgres.yaml
+  - backend.yaml
+  - frontend.yaml
+  - network-policy.yaml
+
+# Dosya içeriği değişince ConfigMap'in adı da değişir; pod'lar yeni ayarla kendiliğinden yenilenir
+configMapGenerator:
+  - name: frontend-config
+    files:
+      - config/nginx.conf
+      - config/config.js
+
+# Çalışacak sürüm: Docker Hub'daki etiket (commit numarası)
+images:
+  - name: docker.io/mustafaoqr/devsecops-backend
+    newTag: 66d09d2c7dbb
+  - name: docker.io/mustafaoqr/devsecops-frontend
+    newTag: 66d09d2c7dbb

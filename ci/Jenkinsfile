@@ -112,6 +112,51 @@ pipeline {
             }
         }
 
+        // Kubernetes dosyalarının cluster'a gidecek son hali üretilir (image etiketleri, namespace, ConfigMap).
+        // Kontroller tek tek dosyalara değil, bu çıktıya bakar.
+        stage('K8s: Render') {
+            agent {
+                docker {
+                    image 'registry.k8s.io/kustomize/kustomize:v5.8.1@sha256:899fcd3bc898160e62bcaf82932b0cb29ba38d16272353db2e7acbba82129429'
+                    args '--entrypoint='
+                    reuseNode true
+                }
+            }
+            steps {
+                sh 'mkdir -p reports/k8s'
+                sh '/app/kustomize build k8s > reports/k8s/manifests.yaml'
+            }
+        }
+
+        // Projeye özel kurallar (policy/ klasörü): izin verilen image'lar, dışarıya açılabilecek servisler vb.
+        stage('Policy Check: Conftest') {
+            agent {
+                docker {
+                    image 'openpolicyagent/conftest:v0.71.1@sha256:0e77cdf7c1fcde035f3c579e4aaa6664ee2a8be5777eaa9af9f520cdd02280c0'
+                    args '--entrypoint='
+                    reuseNode true
+                }
+            }
+            steps {
+                sh 'mkdir -p reports/policy'
+                // Önce kuralların kendi testleri: bozuk bir kural her şeyi sessizce geçirebilir
+                sh 'conftest verify --no-color --policy policy'
+                // Kurala uymayan dosya varsa aşama kırılır. Biri kırılsa da iki grup da kontrol edilir.
+                sh '''
+                    status=0
+                    check() {
+                        rules=$1
+                        shift
+                        conftest test --policy policy --namespace "$rules" --output junit "$@" > "reports/policy/$rules.xml" || true
+                        conftest test --policy policy --namespace "$rules" --no-color "$@" || status=1
+                    }
+                    check dockerfile --parser dockerfile app/backend/Dockerfile app/frontend/Dockerfile
+                    check kubernetes reports/k8s/manifests.yaml
+                    exit $status
+                '''
+            }
+        }
+
         // Backend ve frontend birbirinden bağımsız; aynı anda çalışırlar.
         // Her araç kendi container'ında çalışır; Jenkins image'ına Python veya Node kurulmaz.
         // reuseNode: container aynı workspace'i kullanır, checkout edilen kodu görür.
@@ -321,7 +366,7 @@ pipeline {
         always {
             // Test sonuçları build sayfasında "Test Result" olarak görünür
             // Gitleaks raporunda her bulgu başarısız bir test olarak görünür
-            junit testResults: 'reports/gitleaks.xml, reports/sca/trivy.xml, reports/config/trivy.xml, reports/image/*.xml, app/backend/reports/junit.xml, app/frontend/reports/junit.xml',
+            junit testResults: 'reports/gitleaks.xml, reports/sca/trivy.xml, reports/config/trivy.xml, reports/policy/*.xml, reports/image/*.xml, app/backend/reports/junit.xml, app/frontend/reports/junit.xml',
                 allowEmptyResults: true
 
             // Bağımlılık taramasının tüm seviyelerdeki bulguları
