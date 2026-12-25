@@ -1,0 +1,14 @@
+# Namespace'i yönetici oluşturur; tanımı uygulamanın dosyalarıyla ortaktır
+- name: Create application namespace
+  ansible.builtin.command:
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf apply -f -
+    stdin: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../k8s/namespace.yaml') }}"
+  register: namespace_apply
+  changed_when: namespace_apply.stdout is search('created|configured')
+
+- name: Create Jenkins deploy account
+  ansible.builtin.command:
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf apply -f -
+    stdin: "{{ lookup('ansible.builtin.file', 'rbac.yaml') }}"
+  register: rbac_apply
+  changed_when: rbac_apply.stdout is search('created|configured')

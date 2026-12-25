@@ -1,0 +1,21 @@
+# kubeadm disk sağlayan bir bileşen kurmaz. local-path-provisioner, disk isteyen pod'a (ör. PostgreSQL)
+# node'un kendi diskinde /opt/local-path-provisioner altında bir klasör verir.
+- name: Download local-path-provisioner manifest
+  ansible.builtin.get_url:
+    url: "https://raw.githubusercontent.com/rancher/local-path-provisioner/v{{ local_path_version }}/deploy/local-path-storage.yaml"
+    checksum: "{{ local_path_checksum }}"
+    dest: /etc/kubernetes/local-path-storage.yaml
+    mode: "0644"
+
+- name: Install local-path-provisioner
+  ansible.builtin.command: >-
+    kubectl --kubeconfig /etc/kubernetes/admin.conf
+    apply -f /etc/kubernetes/local-path-storage.yaml
+  register: local_path_apply
+  changed_when: local_path_apply.stdout is search('created|configured')
+
+- name: Wait for local-path-provisioner to be ready
+  ansible.builtin.command: >-
+    kubectl --kubeconfig /etc/kubernetes/admin.conf
+    -n local-path-storage rollout status deployment/local-path-provisioner --timeout=300s
+  changed_when: false

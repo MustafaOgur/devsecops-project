@@ -17,3 +17,9 @@
   become: true
   roles:
     - worker
+
+- name: Install cluster storage
+  hosts: control_plane
+  become: true
+  roles:
+    - storage

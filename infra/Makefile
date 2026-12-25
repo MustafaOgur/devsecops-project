@@ -10,9 +10,9 @@ export ANSIBLE_CONFIG := $(CURDIR)/$(ANSIBLE_DIR)/ansible.cfg
 # kubectl komutları bu projenin cluster'ını kullanır (dosyayı kubeconfig.yml yazar)
 export KUBECONFIG := $(HOME)/.kube/config-devsecops
 
-PLAYBOOKS := site.yml kubeconfig.yml
+PLAYBOOKS := site.yml kubeconfig.yml jenkins.yml
 
-.PHONY: help ping check kubeadm kubeadm-kubeconfig nodes pods
+.PHONY: help ping check kubeadm kubeadm-kubeconfig jenkins-account nodes pods
 
 help: ## List available commands
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -23,11 +23,14 @@ ping: ## Test Ansible connectivity to all nodes
 check: ## Check playbook syntax
 	cd $(ANSIBLE_DIR) && for p in $(PLAYBOOKS); do ansible-playbook "$$p" --syntax-check || exit 1; done
 
-kubeadm: ## Full install with kubeadm, containerd and Cilium
+kubeadm: ## Full install with kubeadm, containerd, Cilium and storage
 	cd $(ANSIBLE_DIR) && ansible-playbook site.yml
 
 kubeadm-kubeconfig: ## Set up kubeconfig and kubectl for the kubeadm cluster
 	cd $(ANSIBLE_DIR) && ansible-playbook kubeconfig.yml
+
+jenkins-account: ## Create the application namespace and the Jenkins deploy account
+	cd $(ANSIBLE_DIR) && ansible-playbook jenkins.yml
 
 nodes: ## List nodes
 	kubectl get nodes -o wide

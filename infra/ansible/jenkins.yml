@@ -1,0 +1,7 @@
+# Uygulamanın namespace'ini ve Jenkins'in deploy hesabını oluşturur. Cluster kurulduktan sonra çalıştırılır.
+- name: Create the Jenkins deploy account
+  hosts: control_plane
+  become: true
+  gather_facts: false
+  roles:
+    - jenkins_deployer
