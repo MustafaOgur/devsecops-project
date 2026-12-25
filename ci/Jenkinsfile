@@ -1,3 +1,13 @@
+// ci/deploy.sh cluster'a Jenkins'e özel, sadece devsecops namespace'inde yetkili hesapla bağlanır
+def deploy(String action) {
+    withCredentials([
+        string(credentialsId: 'k8s-deployer-token', variable: 'K8S_TOKEN'),
+        string(credentialsId: 'k8s-ca', variable: 'K8S_CA')
+    ]) {
+        sh "sh ci/deploy.sh ${action}"
+    }
+}
+
 pipeline {
     agent any
 
@@ -5,7 +15,7 @@ pipeline {
         timestamps()
         // Aynı branch'in iki build'i aynı anda çalışmaz
         disableConcurrentBuilds()
-        timeout(time: 20, unit: 'MINUTES')
+        timeout(time: 40, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '20'))
         // Checkout aşağıdaki Checkout aşamasında, temiz bir workspace'e yapılır
         skipDefaultCheckout(true)
@@ -318,6 +328,7 @@ pipeline {
         }
 
         // Image'ın içinde kurulu olan her şey taranır: işletim sistemi paketleri ve uygulama paketleri.
+        // Cluster'da çalışacak üç image da taranır: bizim iki image ve hazır gelen Postgres.
         stage('Image Scan: Trivy') {
             agent {
                 docker {
@@ -331,27 +342,32 @@ pipeline {
             }
             steps {
                 sh 'mkdir -p reports/image'
-                // --image-src docker: sadece bu build'de üretilen yerel image taranır, registry'den çekilmez.
-                // HTML raporda tüm bulgular yer alır.
-                sh '''
-                    for app in backend frontend; do
-                        trivy image --image-src docker --scanners vuln --no-progress \
-                            --format template --template @/contrib/html.tpl \
-                            --output "reports/image/$app.html" "$IMAGE_PREFIX-$app:$IMAGE_TAG"
-                    done
-                '''
-                // Düzeltmesi yayınlanmış HIGH veya CRITICAL açık varsa aşama kırılır (--ignore-unfixed:
-                // düzeltmesi olmayanlar sadece HTML raporda kalır). Biri kırılsa da iki image da taranır.
+                // HTML raporda tüm bulgular yer alır. Düzeltmesi yayınlanmış HIGH veya CRITICAL açık varsa aşama
+                // kırılır (--ignore-unfixed: düzeltmesi olmayanlar sadece raporda kalır). Biri kırılsa da hepsi taranır.
+                // --image-src docker: bu build'de üretilen yerel image. remote: Docker Hub'daki image.
+                // Postgres'in adresi render edilen dosyadan okunur; taranan ile kurulan image aynıdır.
+                // Postgres istisnaları sadece aşamayı kıran kontrolde geçerlidir, HTML raporda her şey görünür:
+                //   gosu: sadece root ile başlatılınca çalışır, bizde Postgres root değil (k8s/postgres.yaml)
+                //   ci/trivyignore-postgres.yaml: gerekçeli ve süreli istisnalar
                 sh '''
                     status=0
-                    for app in backend frontend; do
-                        trivy image --image-src docker --scanners vuln --no-progress \
-                            --ignore-unfixed --severity HIGH,CRITICAL \
-                            --format json --output "reports/image/$app.json" "$IMAGE_PREFIX-$app:$IMAGE_TAG"
-                        trivy convert --format template --template @/contrib/junit.tpl \
-                            --output "reports/image/$app.xml" "reports/image/$app.json"
-                        trivy convert --format table --exit-code 1 "reports/image/$app.json" || status=1
-                    done
+                    scan() {
+                        report="reports/image/$1"
+                        source=$2
+                        image=$3
+                        shift 3
+                        trivy image --image-src "$source" --scanners vuln --no-progress \
+                            --format template --template @/contrib/html.tpl --output "$report.html" "$image"
+                        trivy image --image-src "$source" --scanners vuln --no-progress \
+                            --ignore-unfixed --severity HIGH,CRITICAL "$@" --format json --output "$report.json" "$image"
+                        trivy convert --format template --template @/contrib/junit.tpl --output "$report.xml" "$report.json"
+                        trivy convert --format table --exit-code 1 "$report.json" || status=1
+                    }
+                    postgres_image=$(grep -o 'docker.io/library/postgres[:@].*' reports/k8s/manifests.yaml)
+                    scan backend docker "$IMAGE_PREFIX-backend:$IMAGE_TAG"
+                    scan frontend docker "$IMAGE_PREFIX-frontend:$IMAGE_TAG"
+                    scan postgres remote "$postgres_image" \
+                        --skip-files usr/local/bin/gosu --ignorefile ci/trivyignore-postgres.yaml
                     exit $status
                 '''
             }
@@ -375,6 +391,86 @@ pipeline {
                             docker push "$IMAGE_PREFIX-$app:$IMAGE_TAG"
                         done
                     '''
+                }
+            }
+        }
+
+        // Render edilip kontrol edilen dosya test ortamına kurulur ve uygulama denenir.
+        // Adımların kendisi: ci/deploy.sh ve ci/integration_test.py
+        stage('Test Environment') {
+            when {
+                branch 'main'
+            }
+            environment {
+                APP_URL = 'http://192.168.56.20:30080'
+            }
+            stages {
+                // Cluster kapalıysa kurulum atlanır ve build sarı (unstable) biter
+                stage('Cluster Check') {
+                    steps {
+                        script {
+                            int status = sh(script: 'sh ci/deploy.sh check', returnStatus: true)
+                            if (status == 3) {
+                                currentBuild.description = 'Cluster kapalı, kurulum yapılmadı'
+                                unstable('Cluster cevap vermiyor, kurulum yapılmadı')
+                            } else if (status != 0) {
+                                error('Cluster kontrolü çalışmadı')
+                            } else {
+                                env.CLUSTER_UP = 'true'
+                            }
+                        }
+                    }
+                }
+
+                stage('Deploy') {
+                    when {
+                        expression { env.CLUSTER_UP == 'true' }
+                    }
+                    steps {
+                        script {
+                            deploy('apply')
+                        }
+                    }
+                }
+
+                // Uygulama ayakta mı? Değilse ayrıntılı testler çalışmaz.
+                stage('Smoke Test') {
+                    when {
+                        expression { env.CLUSTER_UP == 'true' }
+                    }
+                    steps {
+                        sh 'sh ci/deploy.sh smoke'
+                    }
+                }
+
+                // API'nin bütün işlemleri kurulan uygulama ve gerçek veritabanıyla denenir
+                stage('Integration Test') {
+                    when {
+                        expression { env.CLUSTER_UP == 'true' }
+                    }
+                    agent {
+                        docker {
+                            image 'python:3.13-slim'
+                            reuseNode true
+                        }
+                    }
+                    steps {
+                        sh 'python3 ci/integration_test.py'
+                        script {
+                            currentBuild.description = "Test ortamında: ${env.IMAGE_TAG}"
+                        }
+                    }
+                }
+            }
+            post {
+                // Deploy veya testlerden biri başarısızsa önceki sürüme dönülür; build yine kırmızı biter
+                unsuccessful {
+                    script {
+                        deploy('rollback')
+                    }
+                }
+                cleanup {
+                    sh 'rm -rf "$WORKSPACE_TMP/deploy"'
                 }
             }
         }
@@ -412,8 +508,8 @@ pipeline {
             publishHTML(target: [
                 reportName: 'Image Scan Report',
                 reportDir: 'reports/image',
-                reportFiles: 'backend.html,frontend.html',
-                reportTitles: 'Backend,Frontend',
+                reportFiles: 'backend.html,frontend.html,postgres.html',
+                reportTitles: 'Backend,Frontend,Postgres',
                 keepAll: true,
                 alwaysLinkToLastBuild: true,
                 allowMissing: true
