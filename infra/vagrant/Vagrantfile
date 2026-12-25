@@ -1,6 +1,6 @@
 # Tek VM: Kubernetes'in tamamı (control plane + uygulama pod'ları) bu makinede çalışır.
 # Kaynaklar 12 GB RAM'li host'a göre ayarlı.
-VM = { name: "devsecops", ip: "192.168.56.20", cpus: 4, memory: 8192 }
+VM = { name: "devsecops", ip: "192.168.56.20", cpus: 4, memory: 5120 }
 
 # Ansible'ın WSL'den bağlanacağı anahtarın public kısmı (Git'e girmez)
 PUBLIC_KEY_FILE = File.join(__dir__, "ssh", "k8s-lab.pub")
