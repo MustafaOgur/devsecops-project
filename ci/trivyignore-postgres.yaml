@@ -1,0 +1,8 @@
+# Postgres image'ında bilerek kabul edilen açıklar. Pipeline'ı durdurmazlar ama raporda görünürler.
+# Süre dolunca istisna geçersiz olur ve pipeline yeniden durur: önce yeni image çıkmış mı bakılır.
+vulnerabilities:
+  - id: CVE-2026-124747
+    statement: >-
+      busybox wget'in FTP indirmesindeki hata. Postgres'in başlangıç script'i wget kullanmıyor.
+      Düzeltme Alpine'de var (1.38.0-r12), Postgres'in en güncel image'ına henüz girmedi.
+    expired_at: 2027-01-24

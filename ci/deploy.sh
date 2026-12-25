@@ -1,12 +1,11 @@
 #!/bin/sh
-# Jenkins'in test ortamı adımları: sh ci/deploy.sh check | apply | test | rollback
-# Jenkins'ten gelen değişkenler: WORKSPACE_TMP, IMAGE_TAG, K8S_TOKEN, K8S_CA
+# Jenkins'in test ortamı adımları: sh ci/deploy.sh check | apply | smoke | rollback
+# Jenkins'ten gelen değişkenler: WORKSPACE_TMP, IMAGE_TAG, APP_URL, K8S_TOKEN, K8S_CA
 set -eu
 
 # kubectl'in resmi image'ı; sürüm cluster ile aynı tutulur
 KUBECTL_IMAGE='registry.k8s.io/kubectl:v1.37.4@sha256:ffa73f706fa1bd37dee6b5300670334b0275a8754ac263f7623b1ff51e219c21'
 CLUSTER_URL='https://192.168.56.20:6443'
-APP_URL='http://192.168.56.20:30080'
 NAMESPACE='devsecops'
 # Trivy ve Conftest'in kontrol ettiği dosya
 MANIFEST='reports/k8s/manifests.yaml'
@@ -107,7 +106,7 @@ apply() {
 }
 
 # Sayfa → API → veritabanı yolunun tamamı denenir; eklenen kayıt sonda silinir
-integration_test() {
+smoke_test() {
     echo "1. Sayfa açılıyor mu?"
     curl -fsS --max-time 15 --retry 5 --retry-delay 3 --retry-all-errors "$APP_URL/" | grep -q 'id="root"'
 
@@ -115,14 +114,14 @@ integration_test() {
     curl -fsS --max-time 15 --retry 5 --retry-delay 3 --retry-all-errors "$APP_URL/api/todos" > /dev/null
 
     echo "3. Kayıt ekleniyor ve geri okunuyor mu?"
-    title="integration-test-$IMAGE_TAG"
+    title="smoke-test-$IMAGE_TAG"
     created=$(curl -fsS --max-time 15 -H 'Content-Type: application/json' -d "{\"title\":\"$title\"}" "$APP_URL/api/todos")
     id=$(echo "$created" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
     test -n "$id"
     trap 'curl -fsS --max-time 15 -X DELETE "$APP_URL/api/todos/$id" > /dev/null' EXIT
     curl -fsS --max-time 15 "$APP_URL/api/todos/$id" | grep -q "$title"
 
-    echo "Integration test geçti"
+    echo "Smoke test geçti"
 }
 
 # Backend ve frontend birlikte, deploy'dan önce çalışan sürümlerine döner.
@@ -153,7 +152,7 @@ rollback() {
 case "${1:-}" in
     check) check ;;
     apply) apply ;;
-    test) integration_test ;;
+    smoke) smoke_test ;;
     rollback) rollback ;;
-    *) echo "Kullanım: sh ci/deploy.sh check|apply|test|rollback" >&2; exit 2 ;;
+    *) echo "Kullanım: sh ci/deploy.sh check|apply|smoke|rollback" >&2; exit 2 ;;
 esac

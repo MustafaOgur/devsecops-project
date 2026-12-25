@@ -346,21 +346,28 @@ pipeline {
                 // kırılır (--ignore-unfixed: düzeltmesi olmayanlar sadece raporda kalır). Biri kırılsa da hepsi taranır.
                 // --image-src docker: bu build'de üretilen yerel image. remote: Docker Hub'daki image.
                 // Postgres'in adresi render edilen dosyadan okunur; taranan ile kurulan image aynıdır.
+                // Postgres istisnaları sadece aşamayı kıran kontrolde geçerlidir, HTML raporda her şey görünür:
+                //   gosu: sadece root ile başlatılınca çalışır, bizde Postgres root değil (k8s/postgres.yaml)
+                //   ci/trivyignore-postgres.yaml: gerekçeli ve süreli istisnalar
                 sh '''
                     status=0
                     scan() {
                         report="reports/image/$1"
-                        trivy image --image-src "$2" --scanners vuln --no-progress \
-                            --format template --template @/contrib/html.tpl --output "$report.html" "$3"
-                        trivy image --image-src "$2" --scanners vuln --no-progress \
-                            --ignore-unfixed --severity HIGH,CRITICAL --format json --output "$report.json" "$3"
+                        source=$2
+                        image=$3
+                        shift 3
+                        trivy image --image-src "$source" --scanners vuln --no-progress \
+                            --format template --template @/contrib/html.tpl --output "$report.html" "$image"
+                        trivy image --image-src "$source" --scanners vuln --no-progress \
+                            --ignore-unfixed --severity HIGH,CRITICAL "$@" --format json --output "$report.json" "$image"
                         trivy convert --format template --template @/contrib/junit.tpl --output "$report.xml" "$report.json"
                         trivy convert --format table --exit-code 1 "$report.json" || status=1
                     }
                     postgres_image=$(grep -o 'docker.io/library/postgres[:@].*' reports/k8s/manifests.yaml)
                     scan backend docker "$IMAGE_PREFIX-backend:$IMAGE_TAG"
                     scan frontend docker "$IMAGE_PREFIX-frontend:$IMAGE_TAG"
-                    scan postgres remote "$postgres_image"
+                    scan postgres remote "$postgres_image" \
+                        --skip-files usr/local/bin/gosu --ignorefile ci/trivyignore-postgres.yaml
                     exit $status
                 '''
             }
@@ -389,10 +396,13 @@ pipeline {
         }
 
         // Render edilip kontrol edilen dosya test ortamına kurulur ve uygulama denenir.
-        // Adımların kendisi: ci/deploy.sh
+        // Adımların kendisi: ci/deploy.sh ve ci/integration_test.py
         stage('Test Environment') {
             when {
                 branch 'main'
+            }
+            environment {
+                APP_URL = 'http://192.168.56.20:30080'
             }
             stages {
                 // Cluster kapalıysa kurulum atlanır ve build sarı (unstable) biter
@@ -423,12 +433,29 @@ pipeline {
                     }
                 }
 
-                stage('Integration Test') {
+                // Uygulama ayakta mı? Değilse ayrıntılı testler çalışmaz.
+                stage('Smoke Test') {
                     when {
                         expression { env.CLUSTER_UP == 'true' }
                     }
                     steps {
-                        sh 'sh ci/deploy.sh test'
+                        sh 'sh ci/deploy.sh smoke'
+                    }
+                }
+
+                // API'nin bütün işlemleri kurulan uygulama ve gerçek veritabanıyla denenir
+                stage('Integration Test') {
+                    when {
+                        expression { env.CLUSTER_UP == 'true' }
+                    }
+                    agent {
+                        docker {
+                            image 'python:3.13-slim'
+                            reuseNode true
+                        }
+                    }
+                    steps {
+                        sh 'python3 ci/integration_test.py'
                         script {
                             currentBuild.description = "Test ortamında: ${env.IMAGE_TAG}"
                         }
@@ -436,7 +463,7 @@ pipeline {
                 }
             }
             post {
-                // Deploy veya test başarısızsa önceki sürüme dönülür; build yine kırmızı biter
+                // Deploy veya testlerden biri başarısızsa önceki sürüme dönülür; build yine kırmızı biter
                 unsuccessful {
                     script {
                         deploy('rollback')
