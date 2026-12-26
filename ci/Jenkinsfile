@@ -36,7 +36,13 @@ pipeline {
                 script {
                     // Image etiketi commit numarasıdır: çalışan image'ın hangi koddan üretildiği bellidir.
                     // Kubernetes dosyaları ve image'lar aynı etiketi kullanır.
-                    env.IMAGE_TAG = sh(script: 'git rev-parse --short=12 HEAD', returnStdout: true).trim()
+                    // Bu kodun image'ı Docker Hub'da varsa test, Sonar, build, tarama ve push atlanır.
+                    String[] image = sh(script: 'sh ci/image_tag.sh', returnStdout: true).trim().split(' ')
+                    env.BUILD_APP = image[0] == 'build' ? 'true' : 'false'
+                    env.IMAGE_TAG = image[1]
+                    echo env.BUILD_APP == 'true'
+                        ? "Image üretilecek: ${env.IMAGE_TAG}"
+                        : "app/ değişmemiş, Docker Hub'daki image kullanılacak: ${env.IMAGE_TAG}"
                 }
             }
         }
@@ -115,7 +121,7 @@ pipeline {
             }
             steps {
                 sh 'mkdir -p reports/k8s'
-                // Bu build'in etiketi yazılır; image'ın kendisi ileride, Image Build aşamasında üretilir.
+                // Checkout'ta belirlenen etiket yazılır; image yeniyse ileride, Image Build aşamasında üretilir.
                 // Değişiklik sadece workspace'te kalır, repoya yazılmaz.
                 sh '''
                     cd k8s
@@ -191,11 +197,31 @@ pipeline {
             }
         }
 
+        // Postgres hazır gelir ve sürümü k8s/ içinde yazılıdır; app/ değişmese de her build'de taranır
+        stage('Image Scan: Postgres') {
+            agent {
+                docker {
+                    image 'ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
+                    args '--entrypoint= -v devsecops-trivy-cache:/trivy-cache'
+                    reuseNode true
+                }
+            }
+            environment {
+                TRIVY_CACHE_DIR = '/trivy-cache'
+            }
+            steps {
+                sh 'sh ci/image_scan.sh postgres'
+            }
+        }
+
         // Backend ve frontend birbirinden bağımsız; aynı anda çalışırlar.
         // Her araç kendi container'ında çalışır; Jenkins image'ına Python veya Node kurulmaz.
         // reuseNode: container aynı workspace'i kullanır, checkout edilen kodu görür.
         // Bir taraftaki aşamalar aynı container'da sırayla çalışır; bağımlılıklar bir kez kurulur.
         stage('Test') {
+            when {
+                expression { env.BUILD_APP == 'true' }
+            }
             parallel {
                 stage('Backend') {
                     agent {
@@ -276,6 +302,10 @@ pipeline {
         // Unit test aşamalarının coverage raporları da buradan Sonar'a gönderilir.
         // Proje ayarları: sonar-project.properties
         stage('SAST: SonarQube') {
+            when {
+                beforeAgent true
+                expression { env.BUILD_APP == 'true' }
+            }
             agent {
                 docker {
                     image 'sonarsource/sonar-scanner-cli:12.5.0.4351_8.5.0'
@@ -314,6 +344,9 @@ pipeline {
 
         // Image'lar bir kez build edilir; taranan image ile Docker Hub'a gönderilen aynıdır.
         stage('Image Build') {
+            when {
+                expression { env.BUILD_APP == 'true' }
+            }
             steps {
                 // --pull: base image'ın güncel hali (güvenlik düzeltmeleriyle) kullanılır
                 // --no-cache: her adım yeniden çalışır; cache'teki apk upgrade sonucu yeni düzeltmeleri içermez
@@ -329,9 +362,12 @@ pipeline {
             }
         }
 
-        // Image'ın içinde kurulu olan her şey taranır: işletim sistemi paketleri ve uygulama paketleri.
-        // Cluster'da çalışacak üç image da taranır: bizim iki image ve hazır gelen Postgres.
+        // Bu build'de üretilen backend ve frontend image'ları taranır, sonra Docker Hub'a gönderilir
         stage('Image Scan: Trivy') {
+            when {
+                beforeAgent true
+                expression { env.BUILD_APP == 'true' }
+            }
             agent {
                 docker {
                     image 'ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
@@ -343,35 +379,7 @@ pipeline {
                 TRIVY_CACHE_DIR = '/trivy-cache'
             }
             steps {
-                sh 'mkdir -p reports/image'
-                // HTML raporda tüm bulgular yer alır. Düzeltmesi yayınlanmış HIGH veya CRITICAL açık varsa aşama
-                // kırılır (--ignore-unfixed: düzeltmesi olmayanlar sadece raporda kalır). Biri kırılsa da hepsi taranır.
-                // --image-src docker: bu build'de üretilen yerel image. remote: Docker Hub'daki image.
-                // Postgres'in adresi render edilen dosyadan okunur; taranan ile kurulan image aynıdır.
-                // Postgres istisnaları sadece aşamayı kıran kontrolde geçerlidir, HTML raporda her şey görünür:
-                //   gosu: sadece root ile başlatılınca çalışır, bizde Postgres root değil (k8s/postgres.yaml)
-                //   ci/trivyignore-postgres.yaml: gerekçeli ve süreli istisnalar
-                sh '''
-                    status=0
-                    scan() {
-                        report="reports/image/$1"
-                        source=$2
-                        image=$3
-                        shift 3
-                        trivy image --image-src "$source" --scanners vuln --no-progress \
-                            --format template --template @/contrib/html.tpl --output "$report.html" "$image"
-                        trivy image --image-src "$source" --scanners vuln --no-progress \
-                            --ignore-unfixed --severity HIGH,CRITICAL "$@" --format json --output "$report.json" "$image"
-                        trivy convert --format template --template @/contrib/junit.tpl --output "$report.xml" "$report.json"
-                        trivy convert --format table --exit-code 1 "$report.json" || status=1
-                    }
-                    postgres_image=$(grep -o 'docker.io/library/postgres[:@].*' reports/k8s/manifests.yaml)
-                    scan backend docker "$IMAGE_PREFIX-backend:$IMAGE_TAG"
-                    scan frontend docker "$IMAGE_PREFIX-frontend:$IMAGE_TAG"
-                    scan postgres remote "$postgres_image" \
-                        --skip-files usr/local/bin/gosu --ignorefile ci/trivyignore-postgres.yaml
-                    exit $status
-                '''
+                sh 'sh ci/image_scan.sh app'
             }
         }
 
@@ -379,6 +387,7 @@ pipeline {
         stage('Image Push: Docker Hub') {
             when {
                 branch 'main'
+                expression { env.BUILD_APP == 'true' }
             }
             steps {
                 withCredentials([usernamePassword(credentialsId: 'dockerhub-credentials',
@@ -543,8 +552,16 @@ pipeline {
             publishHTML(target: [
                 reportName: 'Image Scan Report',
                 reportDir: 'reports/image',
-                reportFiles: 'backend.html,frontend.html,postgres.html',
-                reportTitles: 'Backend,Frontend,Postgres',
+                reportFiles: 'backend.html,frontend.html',
+                reportTitles: 'Backend,Frontend',
+                keepAll: true,
+                alwaysLinkToLastBuild: true,
+                allowMissing: true
+            ])
+            publishHTML(target: [
+                reportName: 'Postgres Scan Report',
+                reportDir: 'reports/image',
+                reportFiles: 'postgres.html',
                 keepAll: true,
                 alwaysLinkToLastBuild: true,
                 allowMissing: true

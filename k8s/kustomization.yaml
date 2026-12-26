@@ -18,7 +18,7 @@ configMapGenerator:
       - config/nginx.conf
       - config/config.js
 
-# Image etiketi commit numarasıdır. Pipeline kendi build'inin numarasını yazar;
+# Image etiketi commit numarasıdır. Pipeline kullanacağı image'ın etiketini yazar;
 # buradaki değer dosyalar elle render edildiğinde kullanılır.
 images:
   - name: docker.io/mustafaoqr/devsecops-backend
