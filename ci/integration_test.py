@@ -85,12 +85,19 @@ class TodoApiTest(unittest.TestCase):
                 self.assertEqual(request(method, url, body)[0], 404)
 
     def test_invalid_title_is_rejected(self):
-        for title in ("", "   ", "x" * 201):
-            with self.subTest(length=len(title)):
+        # "a\x00b": PostgreSQL'in kabul etmediği NUL karakteri
+        for title in ("", "   ", "x" * 201, "a\x00b"):
+            with self.subTest(title=title[:5], length=len(title)):
                 status, todo = request("POST", TODOS_URL, {"title": title})
                 if todo:
                     self.addCleanup(request, "DELETE", f"{TODOS_URL}/{todo['id']}")
                 self.assertEqual(status, 422)
+
+    def test_invalid_id_is_rejected(self):
+        # İkincisi PostgreSQL'in integer sınırından büyük
+        for todo_id in (0, 2_147_483_648):
+            with self.subTest(todo_id=todo_id):
+                self.assertEqual(request("GET", f"{TODOS_URL}/{todo_id}")[0], 422)
 
 
 if __name__ == "__main__":

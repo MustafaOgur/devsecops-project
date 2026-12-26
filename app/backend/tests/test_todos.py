@@ -26,8 +26,8 @@ def test_create_todo_strips_whitespace(client):
 
 @pytest.mark.parametrize(
     "payload",
-    [{}, {"title": ""}, {"title": "   "}, {"title": "x" * 201}],
-    ids=["missing", "empty", "blank", "too-long"],
+    [{}, {"title": ""}, {"title": "   "}, {"title": "x" * 201}, {"title": "a\x00b"}],
+    ids=["missing", "empty", "blank", "too-long", "nul-character"],
 )
 def test_create_todo_rejects_invalid_title(client, payload):
     response = client.post(URL, json=payload)
@@ -77,6 +77,20 @@ def test_get_todo_returns_404_when_missing(client):
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Todo not found"}
+
+
+@pytest.mark.parametrize("method", ["GET", "PATCH", "DELETE"])
+@pytest.mark.parametrize("todo_id", [0, 2_147_483_648])
+def test_todo_id_out_of_range_is_rejected(client, method, todo_id):
+    response = client.request(method, f"{URL}/{todo_id}", json={"completed": True})
+
+    assert response.status_code == 422
+
+
+def test_max_todo_id_is_accepted(client):
+    response = client.get(f"{URL}/2147483647")
+
+    assert response.status_code == 404
 
 
 def test_update_todo_changes_only_completed(client):

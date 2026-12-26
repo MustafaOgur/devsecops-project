@@ -54,9 +54,9 @@ jobs:
       reportTitle: ZAP Report
     alwaysRun: true
 
-  # Yüksek riskli bulgu varsa çıkış kodu 1 olur ve aşama kırılır; diğerleri raporda kalır
+  # Orta veya yüksek riskli bulgu varsa çıkış kodu 1 olur ve aşama kırılır; diğerleri raporda kalır
   - type: exitStatus
     parameters:
-      errorLevel: High
+      errorLevel: Medium
       warnExitValue: 0
     alwaysRun: true

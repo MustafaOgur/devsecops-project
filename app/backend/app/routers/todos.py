@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Path, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -9,7 +11,11 @@ from app.schemas import TodoCreate, TodoRead, TodoUpdate
 router = APIRouter(prefix="/api/todos", tags=["todos"])
 
 
-def get_todo_or_404(todo_id: int, db: Session = Depends(get_db)) -> Todo:
+# le: PostgreSQL'deki integer kolonunun alabildiği en büyük değer
+TodoId = Annotated[int, Path(ge=1, le=2_147_483_647)]
+
+
+def get_todo_or_404(todo_id: TodoId, db: Session = Depends(get_db)) -> Todo:
     todo = db.get(Todo, todo_id)
     if todo is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Todo not found")
