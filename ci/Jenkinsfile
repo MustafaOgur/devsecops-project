@@ -15,7 +15,7 @@ pipeline {
         timestamps()
         // Aynı branch'in iki build'i aynı anda çalışmaz
         disableConcurrentBuilds()
-        timeout(time: 40, unit: 'MINUTES')
+        timeout(time: 60, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '20'))
         // Checkout aşağıdaki Checkout aşamasında, temiz bir workspace'e yapılır
         skipDefaultCheckout(true)
@@ -24,6 +24,8 @@ pipeline {
     environment {
         // Image adları: <IMAGE_PREFIX>-backend ve <IMAGE_PREFIX>-frontend
         IMAGE_PREFIX = 'docker.io/mustafaoqr/devsecops'
+        // Test ortamına kurulan uygulamanın adresi
+        APP_URL = 'http://192.168.56.20:30080'
     }
 
     stages {
@@ -401,9 +403,6 @@ pipeline {
             when {
                 branch 'main'
             }
-            environment {
-                APP_URL = 'http://192.168.56.20:30080'
-            }
             stages {
                 // Cluster kapalıysa kurulum atlanır ve build sarı (unstable) biter
                 stage('Cluster Check') {
@@ -474,6 +473,42 @@ pipeline {
                 }
             }
         }
+
+        // DAST: çalışan uygulamaya dışarıdan istek atılarak açık aranır. Tarama planı: ci/zap.yaml
+        // Test Environment'tan ayrıdır: bulgu varsa build kırmızı biter ama önceki sürüme dönülmez.
+        // Uygulama çalışıyordur ve aynı açık büyük ihtimalle önceki sürümde de vardır.
+        stage('DAST: ZAP') {
+            when {
+                branch 'main'
+                expression { env.CLUSTER_UP == 'true' }
+            }
+            stages {
+                stage('ZAP: Prepare') {
+                    steps {
+                        sh 'sh ci/zap.sh prepare'
+                    }
+                }
+
+                stage('ZAP: Scan') {
+                    agent {
+                        docker {
+                            image 'zaproxy/zap-bare:2.17.1@sha256:e9421ba95e28b0a901738be36ef3bc5697844185b839e1ae12ff1089a85821bc'
+                            args '--entrypoint='
+                            reuseNode true
+                        }
+                    }
+                    steps {
+                        // -silent: ZAP güncelleme aramaz; her build aynı sürüm ve aynı kurallarla tarar
+                        sh '/zap/zap.sh -cmd -silent -dir /tmp/zap -autorun "$WORKSPACE/ci/zap.yaml"'
+                    }
+                }
+            }
+            post {
+                always {
+                    sh 'sh ci/zap.sh cleanup'
+                }
+            }
+        }
     }
 
     post {
@@ -510,6 +545,16 @@ pipeline {
                 reportDir: 'reports/image',
                 reportFiles: 'backend.html,frontend.html,postgres.html',
                 reportTitles: 'Backend,Frontend,Postgres',
+                keepAll: true,
+                alwaysLinkToLastBuild: true,
+                allowMissing: true
+            ])
+
+            // Çalışan uygulamanın taramasındaki tüm bulgular; tarama sadece main'de çalışır
+            publishHTML(target: [
+                reportName: 'ZAP Report',
+                reportDir: 'reports/zap',
+                reportFiles: 'index.html',
                 keepAll: true,
                 alwaysLinkToLastBuild: true,
                 allowMissing: true
