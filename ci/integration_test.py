@@ -1,18 +1,21 @@
 """Test ortamına kurulan uygulamanın API testleri: python3 ci/integration_test.py
 
-İstekler kullanıcının geldiği yoldan geçer: frontend (Nginx) → backend → PostgreSQL.
+İstekler kullanıcının geldiği yoldan geçer: Gateway (HTTPS) → frontend (Nginx) → backend → PostgreSQL.
 Her test kendi kaydını ekler ve siler; ortamdaki diğer kayıtlara dokunmaz.
 Sadece Python'un kendi kütüphaneleri kullanılır, paket kurulmaz.
 """
 
 import json
 import os
+import ssl
 import time
 import unittest
 import urllib.error
 import urllib.request
 
 TODOS_URL = os.environ["APP_URL"] + "/api/todos"
+# Gateway'in sertifikası kendi kök sertifikamızla doğrulanır
+TLS = ssl.create_default_context(cafile=os.environ["APP_CA"])
 
 
 def request(method, url, body=None):
@@ -27,7 +30,7 @@ def request(method, url, body=None):
             headers={"Content-Type": "application/json"},
         )
         try:
-            with urllib.request.urlopen(req, timeout=30) as response:
+            with urllib.request.urlopen(req, timeout=30, context=TLS) as response:
                 content = response.read()
                 return response.status, json.loads(content) if content else None
         except urllib.error.HTTPError as error:

@@ -25,7 +25,9 @@ pipeline {
         // Image adları: <IMAGE_PREFIX>-backend ve <IMAGE_PREFIX>-frontend
         IMAGE_PREFIX = 'docker.io/mustafaoqr/devsecops'
         // Test ortamına kurulan uygulamanın adresi
-        APP_URL = 'http://192.168.56.20:30080'
+        APP_URL = 'https://192.168.56.20:30443'
+        // HTTPS sertifikasını imzalayan kök sertifika; Deploy aşaması cluster'dan alır
+        APP_CA = 'reports/app-ca.crt'
     }
 
     stages {

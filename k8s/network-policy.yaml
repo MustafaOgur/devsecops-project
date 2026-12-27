@@ -1,5 +1,5 @@
 # Namespace'teki pod'lara gelen trafik kapalıdır; aşağıdaki kurallar sadece gerekli yolları açar:
-# dışarısı → frontend → backend → postgres
+# Gateway → frontend → backend → postgres
 # 15008: Istio şifreli trafiği hedef pod'a bu porttan iletir
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -33,8 +33,13 @@ spec:
       app: frontend
   policyTypes: ["Ingress"]
   ingress:
-    - ports:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-ingress
+      ports:
         - port: 8080
+        - port: 15008
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

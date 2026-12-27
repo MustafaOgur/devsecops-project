@@ -1,0 +1,70 @@
+# Dışarıdan gelen trafiğin tek girişi: HTTPS burada karşılanır, uygulamaya Istio üzerinden (mTLS) iletilir
+
+# Gateway ve HTTPRoute türleri Kubernetes ile hazır gelmez
+- name: Download Gateway API manifest
+  ansible.builtin.get_url:
+    url: "https://github.com/kubernetes-sigs/gateway-api/releases/download/v{{ gateway_api_version }}/standard-install.yaml"
+    checksum: "{{ gateway_api_checksum }}"
+    dest: /etc/kubernetes/gateway-api.yaml
+    mode: "0644"
+  register: gateway_api_download
+
+# Dosya büyük olduğu için birleştirmeyi API sunucusu yapar (--server-side)
+- name: Install Gateway API
+  ansible.builtin.command: >-
+    kubectl --kubeconfig /etc/kubernetes/admin.conf
+    apply --server-side -f /etc/kubernetes/gateway-api.yaml
+  changed_when: gateway_api_download is changed
+
+# HTTPS sertifikasını üretir ve süresi dolmadan yeniler
+- name: Install cert-manager
+  kubernetes.core.helm:
+    name: cert-manager
+    chart_ref: oci://quay.io/jetstack/charts/cert-manager
+    chart_version: "{{ cert_manager_version }}"
+    release_namespace: cert-manager
+    create_namespace: true
+    kubeconfig: /etc/kubernetes/admin.conf
+    binary_path: /usr/local/bin/helm
+    wait: true
+    timeout: 10m
+    values:
+      crds:
+        enabled: true
+      resources: &cert_manager_resources
+        requests:
+          cpu: 10m
+          memory: 64Mi
+        limits:
+          memory: 256Mi
+      webhook:
+        resources: *cert_manager_resources
+      cainjector:
+        resources: *cert_manager_resources
+
+- name: Apply certificates and Gateway
+  ansible.builtin.command:
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf apply -f -
+    stdin: "{{ lookup('ansible.builtin.template', item) }}"
+  register: gateway_apply
+  changed_when: gateway_apply.stdout is search('created|configured')
+  # cert-manager yeni kurulduysa ilk istekleri reddedebilir
+  retries: 6
+  delay: 10
+  until: gateway_apply is succeeded
+  loop:
+    - namespace.yaml.j2
+    - certificates.yaml.j2
+    - gateway.yaml.j2
+
+- name: Wait for the HTTPS certificate
+  ansible.builtin.command: >-
+    kubectl --kubeconfig /etc/kubernetes/admin.conf
+    -n istio-ingress wait --for=condition=Ready certificate/todo-tls --timeout=300s
+  changed_when: false
+
+- name: Wait for the Gateway
+  ansible.builtin.command: >-
+    kubectl --kubeconfig /etc/kubernetes/admin.conf
+    -n istio-ingress wait --for=condition=Programmed gateway/todo-gateway --timeout=300s
+  changed_when: false

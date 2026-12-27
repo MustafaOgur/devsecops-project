@@ -7,21 +7,6 @@ spec:
   mtls:
     mode: STRICT
 ---
-# Tek istisna dışarıya açık sayfa: tarayıcı cluster'ın dışındadır, Istio kimliği yoktur
-apiVersion: security.istio.io/v1
-kind: PeerAuthentication
-metadata:
-  name: frontend
-spec:
-  selector:
-    matchLabels:
-      app: frontend
-  mtls:
-    mode: STRICT
-  portLevelMtls:
-    "8080":
-      mode: PERMISSIVE
----
 # Kuralı olmayan bağlantı reddedilir; aşağıdaki kurallar sadece gerekli yolları açar.
 # Network policy pod'un etiketine bakar, buradaki kurallar sertifikayla kanıtlanan kimliğe.
 apiVersion: security.istio.io/v1
@@ -40,7 +25,10 @@ spec:
       app: frontend
   action: ALLOW
   rules:
-    - to:
+    - from:
+        - source:
+            principals: ["cluster.local/ns/istio-ingress/sa/todo-gateway-istio"]
+      to:
         - operation:
             ports: ["8080"]
 ---

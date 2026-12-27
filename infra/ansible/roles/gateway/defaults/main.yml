@@ -1,0 +1,7 @@
+# Istio'nun desteklediği Gateway API sürümü; Istio yükseltilince birlikte kontrol edilir
+gateway_api_version: "1.7.0"
+# Kurulum dosyasının özeti; sürüm değişince bu değer de güncellenir
+gateway_api_checksum: "sha256:4e2602c4cbe1afbc394d86f4ac6522e1a5263b01133bba1e40a6d1a549e753a1"
+cert_manager_version: "v1.22.0"
+# Uygulamanın HTTPS portu: https://<VM adresi>:30443
+gateway_https_node_port: 30443
