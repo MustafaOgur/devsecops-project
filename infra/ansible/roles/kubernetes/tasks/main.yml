@@ -41,6 +41,15 @@
       image-endpoint: unix:///run/containerd/containerd.sock
     mode: "0644"
 
+# Paket bu dosyaları herkesin okuyabileceği izinle kurar (CIS 4.1.1)
+- name: Restrict kubelet service file permissions
+  ansible.builtin.file:
+    path: "{{ item }}"
+    mode: "0600"
+  loop:
+    - /usr/lib/systemd/system/kubelet.service
+    - /usr/lib/systemd/system/kubelet.service.d/10-kubeadm.conf
+
 # kubeadm init/join tamamlanana kadar kubelet yeniden başlayıp durur; bu normaldir
 - name: Enable kubelet
   ansible.builtin.service:

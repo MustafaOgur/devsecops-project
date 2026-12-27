@@ -1,0 +1,13 @@
+kube_bench_version: "0.17.0"
+# Paketin özeti; sürüm değişince bu değer de güncellenir
+kube_bench_checksum: "sha256:6cdba6e4a191beca209270b4ff8d4f49405a865532b648f29c3b97ab110567ff"
+# Kontrol listesi elle seçilir: kube-bench'te Kubernetes 1.35'ten sonrası için ayrı liste yok,
+# en yenisi budur
+kube_bench_benchmark: "cis-2.0"
+# Bilerek düzeltilmeyen maddeler; ekranda gerekçesiyle ayrı gösterilir, raporda FAIL olarak kalır
+kube_bench_accepted:
+  "1.1.12": "kubeadm etcd'yi root ile çalıştırır; klasöre sadece root girebilir"
+  "1.2.5": "API ve kubelet aynı VM'de; doğrulama için ayrı bir sertifika düzeni gerekir"
+kube_bench_dir: "/opt/kube-bench-{{ kube_bench_version }}"
+# Rapor cluster'ın zayıf yanlarını listeler; reports/ klasörü repoya gitmez
+kube_bench_report: "{{ playbook_dir }}/../reports/kube-bench.txt"

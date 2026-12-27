@@ -1,0 +1,36 @@
+# kubeadm ayar dosyasını sadece ilk kurulumda okur. Ayar sonradan değişirse çalışan cluster'a burada uygulanır.
+# Uygulama pod'ları ve veriler etkilenmez; API kısa süre yeniden başlar.
+
+# Sürüm yükseltme ayrı bir iştir (kubeadm upgrade); burada yanlışlıkla yapılmaz
+- name: Check that the running cluster version matches kubeadm
+  ansible.builtin.command: grep -F "kube-apiserver:{{ kubeadm_version.stdout }}" /etc/kubernetes/manifests/kube-apiserver.yaml
+  changed_when: false
+
+- name: Regenerate control plane manifests
+  ansible.builtin.command: kubeadm init phase control-plane all --config /etc/kubernetes/kubeadm-config.yaml
+  changed_when: true
+
+# Çalışan bileşenlerin parametreleri yeni dosyalarla aynı olana kadar beklenir
+- name: Wait for the control plane to restart with the new settings
+  ansible.builtin.shell: |
+    for name in kube-apiserver kube-controller-manager kube-scheduler; do
+      pid=$(pgrep -o -f "^$name ") || exit 1
+      expected=$(sed -n 's/^    - \(--.*\)/\1/p' "/etc/kubernetes/manifests/$name.yaml" | sort)
+      running=$(tr '\0' '\n' < "/proc/$pid/cmdline" | grep '^--' | sort)
+      [ "$expected" = "$running" ] || { echo "$name yeni ayarla çalışmıyor"; exit 1; }
+    done
+    kubectl --kubeconfig /etc/kubernetes/admin.conf get --raw /readyz --request-timeout=5s
+  register: control_plane_ready
+  until: control_plane_ready.rc == 0
+  retries: 60
+  delay: 5
+  changed_when: false
+
+# kubeadm sonraki sürüm yükseltmesinde ayarları buradan okur
+- name: Save the configuration in the cluster
+  ansible.builtin.command: kubeadm init phase upload-config all --config /etc/kubernetes/kubeadm-config.yaml
+  changed_when: true
+
+- name: Write kubelet configuration and restart kubelet
+  ansible.builtin.command: kubeadm init phase kubelet-start --config /etc/kubernetes/kubeadm-config.yaml
+  changed_when: true

@@ -10,6 +10,23 @@
     dest: /etc/kubernetes/kubeadm-config.yaml
     mode: "0600"
 
+- name: Create audit log directory
+  ansible.builtin.file:
+    path: /var/log/kubernetes/audit
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Write audit policy
+  ansible.builtin.copy:
+    src: audit-policy.yaml
+    dest: /etc/kubernetes/audit-policy.yaml
+    owner: root
+    group: root
+    mode: "0600"
+  register: audit_policy
+
 - name: Check whether the cluster is already initialized
   ansible.builtin.stat:
     path: /etc/kubernetes/admin.conf
@@ -18,6 +35,45 @@
 - name: Initialize the cluster
   ansible.builtin.command: kubeadm init --config /etc/kubernetes/kubeadm-config.yaml
   when: not admin_conf.stat.exists
+
+# Son uygulanan ayarın kopyası ile karşılaştırılır; yarıda kalan uygulama sonraki çalıştırmada tamamlanır
+- name: Check whether the running cluster uses the current configuration
+  ansible.builtin.command: cmp /etc/kubernetes/kubeadm-config.yaml /etc/kubernetes/kubeadm-config.applied.yaml
+  register: applied_config
+  changed_when: false
+  failed_when: false
+  when: admin_conf.stat.exists
+
+- name: Apply configuration changes to the running cluster
+  ansible.builtin.include_tasks: apply-config.yml
+  when:
+    - admin_conf.stat.exists
+    - applied_config.rc != 0
+
+# API audit kurallarını sadece açılışta okur; container durdurulunca kubelet yenisini başlatır
+- name: Restart the API server to load the new audit policy
+  ansible.builtin.shell: crictl stop $(crictl ps --name kube-apiserver --quiet)
+  when:
+    - admin_conf.stat.exists
+    - applied_config.rc == 0
+    - audit_policy.changed
+  notify: Wait for the API server
+
+- name: Run pending restarts before continuing
+  ansible.builtin.meta: flush_handlers
+
+- name: Record the applied configuration
+  ansible.builtin.copy:
+    src: /etc/kubernetes/kubeadm-config.yaml
+    dest: /etc/kubernetes/kubeadm-config.applied.yaml
+    remote_src: true
+    mode: "0600"
+
+# kubeadm bu dosyayı herkesin okuyabileceği izinle yazar (CIS 4.1.9)
+- name: Restrict kubelet configuration permissions
+  ansible.builtin.file:
+    path: /var/lib/kubelet/config.yaml
+    mode: "0600"
 
 - name: Create kubeconfig directory for vagrant user
   ansible.builtin.file:

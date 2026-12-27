@@ -1,0 +1,34 @@
+# Audit log: cluster'da kim, ne zaman, ne yaptı (CIS 3.2.1, 3.2.2). İlk uyan kural geçerlidir.
+# Metadata: isteğin kim tarafından ve neye yapıldığı yazılır, içeriği yazılmaz; şifreler log'a düşmez.
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages:
+  - RequestReceived
+rules:
+  # Şifre ve yetkiyle ilgili her istek kaydedilir, sistem bileşenlerinin okumaları dahil
+  - level: Metadata
+    resources:
+      - group: ""
+        resources: [secrets, serviceaccounts/token]
+      - group: rbac.authorization.k8s.io
+
+  # Sürekli tekrarlanan sistem trafiği log'u doldurmasın
+  - level: None
+    nonResourceURLs: [/healthz*, /livez*, /readyz*, /version, /openapi/*]
+  - level: None
+    resources:
+      - group: coordination.k8s.io
+        resources: [leases]
+      - group: ""
+        resources: [events]
+      - group: events.k8s.io
+        resources: [events]
+  - level: None
+    verbs: [get, list, watch]
+    userGroups: [system:nodes, system:serviceaccounts:kube-system]
+  - level: None
+    verbs: [get, list, watch]
+    users: [system:apiserver, system:kube-controller-manager, system:kube-scheduler, system:kube-proxy]
+
+  # Geri kalan her şey: kurulum, silme, pod'a bağlanma (exec), log okuma vb.
+  - level: Metadata
