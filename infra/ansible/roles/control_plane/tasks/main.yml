@@ -136,6 +136,11 @@
         operator:
           clusterPoolIPv4PodCIDRList:
             - "{{ pod_network_cidr }}"
+      # Cilium açılırken diğer ağ eklentilerinin ayarını silmesin; Istio'nun eklentisi yanında çalışır
+      cni:
+        exclusive: false
+      # Ayar değişince Cilium pod'u yeniden başlar
+      rollOutCiliumPods: true
       # Tek node'lu cluster için tek kopya yeterli, RAM tasarrufu sağlar
       operator:
         replicas: 1

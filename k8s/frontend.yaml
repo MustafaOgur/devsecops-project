@@ -26,6 +26,7 @@ spec:
       labels:
         app: frontend
     spec:
+      serviceAccountName: frontend
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true

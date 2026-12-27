@@ -1,0 +1,59 @@
+# Istio ambient: pod'lar arasındaki trafiği şifreler ve kimlik doğrular. Pod'lara container eklenmez,
+# işi node'da çalışan ztunnel yapar. Sadece istio.io/dataplane-mode=ambient etiketli namespace'ler etkilenir.
+
+# Istio'nun ağ eklentisi Cilium'un ayar dosyasına eklenir; önce Cilium hazır olmalı
+- name: Wait for Cilium
+  ansible.builtin.command: >-
+    kubectl --kubeconfig /etc/kubernetes/admin.conf
+    -n kube-system rollout status daemonset/cilium --timeout=600s
+  changed_when: false
+
+# Kaynak istekleri tek node'lu küçük cluster'a göre düşürülür; varsayılanı istiod için 2 GB, ztunnel için 512 MB
+- name: Install Istio
+  kubernetes.core.helm:
+    name: "{{ item.name }}"
+    chart_ref: "{{ item.chart }}"
+    chart_repo_url: "{{ istio_chart_repo }}"
+    chart_version: "{{ istio_version }}"
+    release_namespace: istio-system
+    create_namespace: true
+    kubeconfig: /etc/kubernetes/admin.conf
+    binary_path: /usr/local/bin/helm
+    wait: true
+    timeout: 10m
+    values: "{{ item.get('values', {}) }}"
+  loop_control:
+    label: "{{ item.name }}"
+  loop:
+    # Istio'nun Kubernetes'e eklediği kaynak türleri (PeerAuthentication, AuthorizationPolicy vb.)
+    - name: istio-base
+      chart: base
+    # Sertifikaları ve kuralları dağıtan yönetici
+    - name: istiod
+      chart: istiod
+      values:
+        profile: ambient
+        autoscaleEnabled: false
+        resources:
+          requests:
+            cpu: 50m
+            memory: 256Mi
+          limits:
+            memory: 512Mi
+    # Pod trafiğini ztunnel'a yönlendirir
+    - name: istio-cni
+      chart: cni
+      values:
+        profile: ambient
+        resources:
+          requests:
+            cpu: 20m
+            memory: 64Mi
+    # Trafiği şifreleyen ortak vekil
+    - name: ztunnel
+      chart: ztunnel
+      values:
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi

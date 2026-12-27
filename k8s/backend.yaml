@@ -25,6 +25,7 @@ spec:
       labels:
         app: backend
     spec:
+      serviceAccountName: backend
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true

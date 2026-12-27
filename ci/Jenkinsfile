@@ -524,7 +524,7 @@ pipeline {
         always {
             // Test sonuçları build sayfasında "Test Result" olarak görünür
             // Gitleaks raporunda her bulgu başarısız bir test olarak görünür
-            junit testResults: 'reports/gitleaks.xml, reports/sca/trivy.xml, reports/config/*.xml, reports/policy/*.xml, reports/image/*.xml, app/backend/reports/junit.xml, app/frontend/reports/junit.xml',
+            junit testResults: 'reports/gitleaks.xml, reports/sca/trivy.xml, reports/config/*.xml, reports/policy/*.xml, reports/image/*/*.xml, app/backend/reports/junit.xml, app/frontend/reports/junit.xml',
                 allowEmptyResults: true
 
             // Bağımlılık taramasının tüm seviyelerdeki bulguları
@@ -551,7 +551,7 @@ pipeline {
             // Image taramasının tüm bulguları (düzeltmesi olmayanlar dahil)
             publishHTML(target: [
                 reportName: 'Image Scan Report',
-                reportDir: 'reports/image',
+                reportDir: 'reports/image/app',
                 reportFiles: 'backend.html,frontend.html',
                 reportTitles: 'Backend,Frontend',
                 keepAll: true,
@@ -560,7 +560,7 @@ pipeline {
             ])
             publishHTML(target: [
                 reportName: 'Postgres Scan Report',
-                reportDir: 'reports/image',
+                reportDir: 'reports/image/postgres',
                 reportFiles: 'postgres.html',
                 keepAll: true,
                 alwaysLinkToLastBuild: true,

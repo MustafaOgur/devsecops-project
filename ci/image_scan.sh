@@ -4,7 +4,8 @@
 # Jenkins'ten gelen değişkenler: IMAGE_PREFIX, IMAGE_TAG
 set -eu
 
-out='reports/image'
+# Her grubun raporu ayrı klasörde; atlanan taramanın raporu Jenkins'te boş görünmez
+out="reports/image/${1:-}"
 status=0
 
 # HTML raporda tüm bulgular yer alır. Düzeltmesi yayınlanmış HIGH veya CRITICAL açık varsa aşama
@@ -23,14 +24,15 @@ scan() {
     trivy convert --format table --exit-code 1 "$report.json" || status=1
 }
 
-mkdir -p "$out"
 case "${1:-}" in
     app)
+        mkdir -p "$out"
         # Biri kırılsa da ikisi de taranır
         scan backend docker "$IMAGE_PREFIX-backend:$IMAGE_TAG"
         scan frontend docker "$IMAGE_PREFIX-frontend:$IMAGE_TAG"
         ;;
     postgres)
+        mkdir -p "$out"
         # Adres render edilen dosyadan okunur; taranan ile kurulan image aynıdır.
         # İstisnalar sadece aşamayı kıran kontrolde geçerlidir, HTML raporda her şey görünür:
         #   gosu: sadece root ile başlatılınca çalışır, bizde Postgres root değil (k8s/postgres.yaml)

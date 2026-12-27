@@ -1,5 +1,6 @@
 # Namespace'teki pod'lara gelen trafik kapalıdır; aşağıdaki kurallar sadece gerekli yolları açar:
 # dışarısı → frontend → backend → postgres
+# 15008: Istio şifreli trafiği hedef pod'a bu porttan iletir
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -7,6 +8,20 @@ metadata:
 spec:
   podSelector: {}
   policyTypes: ["Ingress"]
+---
+# Sağlık kontrolleri (readiness, liveness): Istio, kubelet'in isteklerine bu sabit adresi verir.
+# Adres sadece node'un kendi içinde geçerlidir, başka yerden bu adresle gelinemez.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: health-probes
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -37,6 +52,7 @@ spec:
               app: frontend
       ports:
         - port: 8000
+        - port: 15008
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -54,3 +70,4 @@ spec:
               app: backend
       ports:
         - port: 5432
+        - port: 15008

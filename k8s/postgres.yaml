@@ -26,6 +26,7 @@ spec:
       labels:
         app: postgres
     spec:
+      serviceAccountName: postgres
       # Pod Kubernetes API'sini kullanmaz, token'ı da verilmez
       automountServiceAccountToken: false
       securityContext:

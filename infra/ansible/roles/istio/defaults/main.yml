@@ -1,0 +1,2 @@
+istio_version: "1.32.2"
+istio_chart_repo: "https://blob.istio.io/istio-release/charts"

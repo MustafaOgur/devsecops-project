@@ -23,3 +23,9 @@
   become: true
   roles:
     - storage
+
+- name: Install Istio service mesh
+  hosts: control_plane
+  become: true
+  roles:
+    - istio
