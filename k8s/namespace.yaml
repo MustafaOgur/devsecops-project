@@ -5,3 +5,5 @@ metadata:
   labels:
     # En sıkı güvenlik seviyesi: root çalışan veya fazla yetki isteyen pod'u Kubernetes kabul etmez
     pod-security.kubernetes.io/enforce: restricted
+    # Bu namespace'teki pod'ların trafiği Istio'dan geçer
+    istio.io/dataplane-mode: ambient

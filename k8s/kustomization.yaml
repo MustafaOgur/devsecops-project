@@ -6,10 +6,12 @@ namespace: devsecops
 
 resources:
   - namespace.yaml
+  - service-accounts.yaml
   - postgres.yaml
   - backend.yaml
   - frontend.yaml
   - network-policy.yaml
+  - istio.yaml
 
 # Dosya içeriği değişince ConfigMap'in adı da değişir; pod'lar yeni ayarla kendiliğinden yenilenir
 configMapGenerator:

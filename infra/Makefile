@@ -23,7 +23,7 @@ ping: ## Test Ansible connectivity to all nodes
 check: ## Check playbook syntax
 	cd $(ANSIBLE_DIR) && for p in $(PLAYBOOKS); do ansible-playbook "$$p" --syntax-check || exit 1; done
 
-kubeadm: ## Full install with kubeadm, containerd, Cilium and storage
+kubeadm: ## Full install with kubeadm, containerd, Cilium, storage and Istio
 	cd $(ANSIBLE_DIR) && ansible-playbook site.yml
 
 kubeadm-kubeconfig: ## Set up kubeconfig and kubectl for the kubeadm cluster
