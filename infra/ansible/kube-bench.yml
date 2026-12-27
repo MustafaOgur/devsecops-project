@@ -1,0 +1,8 @@
+# Cluster ayarlarını CIS Kubernetes Benchmark listesine göre kontrol eder.
+# Kontroller VM'deki sistem dosyalarını okur; bu yüzden pipeline'da değil, elle çalıştırılır.
+- name: Check the cluster against the CIS Kubernetes Benchmark
+  hosts: control_plane
+  become: true
+  gather_facts: false
+  roles:
+    - kube_bench

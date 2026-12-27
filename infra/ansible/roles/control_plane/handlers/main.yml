@@ -1,0 +1,7 @@
+- name: Wait for the API server
+  ansible.builtin.command: kubectl --kubeconfig /etc/kubernetes/admin.conf get --raw /readyz --request-timeout=5s
+  register: api_ready
+  until: api_ready.rc == 0
+  retries: 36
+  delay: 5
+  changed_when: false

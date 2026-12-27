@@ -1,0 +1,73 @@
+# Bazı kontroller kubectl çıktısını jq ile okur
+- name: Install jq
+  ansible.builtin.apt:
+    name: jq
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create kube-bench directory
+  ansible.builtin.file:
+    path: "{{ kube_bench_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Download kube-bench
+  ansible.builtin.get_url:
+    url: "https://github.com/aquasecurity/kube-bench/releases/download/v{{ kube_bench_version }}/kube-bench_{{ kube_bench_version }}_linux_amd64.tar.gz"
+    checksum: "{{ kube_bench_checksum }}"
+    dest: "{{ kube_bench_dir }}/kube-bench.tar.gz"
+    mode: "0644"
+
+- name: Extract kube-bench
+  ansible.builtin.unarchive:
+    src: "{{ kube_bench_dir }}/kube-bench.tar.gz"
+    dest: "{{ kube_bench_dir }}"
+    remote_src: true
+    owner: root
+    group: root
+    creates: "{{ kube_bench_dir }}/kube-bench"
+
+# Sadece okur, hiçbir ayarı değiştirmez. Bulgu olması komutu başarısız yapmaz.
+- name: Run kube-bench
+  ansible.builtin.command:
+    cmd: >-
+      ./kube-bench run
+      --config-dir cfg --config cfg/config.yaml
+      --benchmark {{ kube_bench_benchmark }}
+      --include-test-output
+    chdir: "{{ kube_bench_dir }}"
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: kube_bench
+  changed_when: false
+
+- name: Save the report on the control machine
+  delegate_to: localhost
+  become: false
+  block:
+    - name: Create report directory
+      ansible.builtin.file:
+        path: "{{ kube_bench_report | dirname }}"
+        state: directory
+        mode: "0755"
+
+    - name: Write the full report
+      ansible.builtin.copy:
+        content: "{{ kube_bench.stdout }}\n"
+        dest: "{{ kube_bench_report }}"
+        mode: "0644"
+
+- name: Show accepted findings
+  ansible.builtin.debug:
+    msg: "{{ kube_bench_accepted }}"
+
+- name: Show failed checks and totals
+  ansible.builtin.debug:
+    msg: >-
+      {{ kube_bench.stdout_lines | select('match', '\[FAIL\] \d+\.\d+\.\d+')
+         | reject('match', '\[FAIL\] (' ~ (kube_bench_accepted.keys() | map('regex_escape') | join('|')) ~ ') ') | list
+         + (kube_bench.stdout | regex_search('== Summary total ==[\s\S]*') | default('', true)).splitlines()
+         + ['Rapor: infra/reports/kube-bench.txt'] }}
