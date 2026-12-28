@@ -1,0 +1,7 @@
+# Prometheus, Grafana ve Kiali'yi kurar. Istio ve Gateway kurulduktan sonra (site.yml) çalıştırılır.
+- name: Install monitoring
+  hosts: control_plane
+  become: true
+  gather_facts: false
+  roles:
+    - monitoring

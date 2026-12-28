@@ -10,9 +10,9 @@ export ANSIBLE_CONFIG := $(CURDIR)/$(ANSIBLE_DIR)/ansible.cfg
 # kubectl komutları bu projenin cluster'ını kullanır (dosyayı kubeconfig.yml yazar)
 export KUBECONFIG := $(HOME)/.kube/config-devsecops
 
-PLAYBOOKS := site.yml kubeconfig.yml jenkins.yml kube-bench.yml
+PLAYBOOKS := site.yml kubeconfig.yml jenkins.yml kube-bench.yml monitoring.yml
 
-.PHONY: help ping check kubeadm kubeadm-kubeconfig jenkins-account kube-bench nodes pods
+.PHONY: help ping check kubeadm kubeadm-kubeconfig jenkins-account kube-bench monitoring grafana kiali prometheus nodes pods
 
 help: ## List available commands
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -34,6 +34,19 @@ jenkins-account: ## Create the application namespace and the Jenkins deploy acco
 
 kube-bench: ## Check the cluster against the CIS Kubernetes Benchmark
 	cd $(ANSIBLE_DIR) && ansible-playbook kube-bench.yml
+
+monitoring: ## Install Prometheus, Grafana and Kiali
+	cd $(ANSIBLE_DIR) && ansible-playbook monitoring.yml
+
+grafana: ## Open Grafana on http://localhost:3000 (Ctrl+C to stop)
+	@echo "http://localhost:3000  user: admin  password: $$(kubectl -n monitoring get secret grafana -o jsonpath='{.data.admin-password}' | base64 -d)"
+	kubectl -n monitoring port-forward svc/grafana 3000:80
+
+kiali: ## Open Kiali on http://localhost:20001 (Ctrl+C to stop)
+	kubectl -n monitoring port-forward svc/kiali 20001:20001
+
+prometheus: ## Open Prometheus on http://localhost:9090 (Ctrl+C to stop)
+	kubectl -n monitoring port-forward svc/prometheus-server 9090:80
 
 nodes: ## List nodes
 	kubectl get nodes -o wide

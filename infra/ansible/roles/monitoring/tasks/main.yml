@@ -1,0 +1,67 @@
+# Istio'nun ölçümleri: Prometheus toplar, Grafana grafik olarak, Kiali trafik haritası olarak gösterir
+
+- name: Create the monitoring namespace and network policies
+  ansible.builtin.command:
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf apply -f -
+    stdin: "{{ lookup('ansible.builtin.file', 'namespace.yaml') }}"
+  register: monitoring_namespace
+  changed_when: monitoring_namespace.stdout is search('created|configured')
+
+- name: Create the dashboard directory
+  ansible.builtin.file:
+    path: /opt/istio-dashboards
+    state: directory
+    mode: "0755"
+
+- name: Download Istio dashboards
+  ansible.builtin.get_url:
+    url: "{{ istio_dashboards_url }}/{{ item.name }}"
+    checksum: "{{ item.checksum }}"
+    dest: "/opt/istio-dashboards/{{ item.name }}"
+    mode: "0644"
+  loop: "{{ istio_dashboards }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+# Panolar cluster'da durur; Grafana her açılışta internetten indirmez
+- name: Render the dashboards ConfigMap
+  ansible.builtin.command: >-
+    kubectl create configmap istio-dashboards --namespace monitoring
+    --from-file=/opt/istio-dashboards --dry-run=client --output=yaml
+  register: dashboards_configmap
+  changed_when: false
+
+# Dosya büyük olduğu için birleştirmeyi API sunucusu yapar (--server-side)
+- name: Apply the dashboards ConfigMap
+  ansible.builtin.command:
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf apply --server-side -f -
+    stdin: "{{ dashboards_configmap.stdout }}"
+  changed_when: false
+
+- name: Install Prometheus, Grafana and Kiali
+  kubernetes.core.helm:
+    name: "{{ item.name }}"
+    chart_ref: "{{ item.chart }}"
+    chart_repo_url: "{{ item.repo }}"
+    chart_version: "{{ item.version }}"
+    release_namespace: monitoring
+    kubeconfig: /etc/kubernetes/admin.conf
+    binary_path: /usr/local/bin/helm
+    wait: true
+    timeout: 20m
+    values: "{{ lookup('ansible.builtin.file', item.name ~ '-values.yaml') | from_yaml }}"
+  loop_control:
+    label: "{{ item.name }}"
+  loop:
+    - name: prometheus
+      chart: prometheus
+      repo: https://prometheus-community.github.io/helm-charts
+      version: "{{ prometheus_chart_version }}"
+    - name: grafana
+      chart: grafana
+      repo: https://grafana-community.github.io/helm-charts
+      version: "{{ grafana_chart_version }}"
+    - name: kiali
+      chart: kiali-server
+      repo: https://kiali.org/helm-charts
+      version: "{{ kiali_chart_version }}"

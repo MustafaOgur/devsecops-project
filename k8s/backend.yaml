@@ -50,6 +50,9 @@ spec:
             # Sayfa ve API aynı adresten sunulur; başka bir sitenin API'yi çağırmasına izin verilmez
             - name: CORS_ORIGINS
               value: ""
+            # Tarayıcının adresini ve protokolünü Nginx bildirir; backend'e sadece frontend ulaşabilir
+            - name: FORWARDED_ALLOW_IPS
+              value: "*"
           resources: &resources
             requests:
               cpu: 50m
