@@ -12,3 +12,27 @@
     stdin: "{{ lookup('ansible.builtin.file', 'rbac.yaml') }}"
   register: rbac_apply
   changed_when: rbac_apply.stdout is search('created|configured')
+
+# Jenkins testlerde HTTPS sertifikasını bununla doğrular. Sadece sertifika okunur, gizli anahtarı okunmaz.
+- name: Read the Gateway root certificate
+  ansible.builtin.command: >-
+    kubectl --kubeconfig /etc/kubernetes/admin.conf
+    -n cert-manager get secret devsecops-ca -o 'jsonpath={.data.tls\.crt}'
+  register: gateway_ca
+  changed_when: false
+
+- name: Share the Gateway root certificate with Jenkins
+  ansible.builtin.command:
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf apply -f -
+    stdin: "{{ gateway_ca_configmap | to_json }}"
+  vars:
+    gateway_ca_configmap:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: gateway-ca
+        namespace: devsecops
+      data:
+        ca.crt: "{{ gateway_ca.stdout | b64decode }}"
+  register: gateway_ca_apply
+  changed_when: gateway_ca_apply.stdout is search('created|configured')

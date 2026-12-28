@@ -1,6 +1,6 @@
 #!/bin/sh
 # Jenkins'in test ortamı adımları: sh ci/deploy.sh check | apply | smoke | rollback
-# Jenkins'ten gelen değişkenler: WORKSPACE_TMP, IMAGE_TAG, APP_URL, K8S_TOKEN, K8S_CA
+# Jenkins'ten gelen değişkenler: WORKSPACE_TMP, IMAGE_TAG, APP_URL, APP_CA, K8S_TOKEN, K8S_CA
 set -eu
 
 # kubectl'in resmi image'ı; sürüm cluster ile aynı tutulur
@@ -89,8 +89,15 @@ check() {
     exit 3
 }
 
+# Testler Gateway'in sertifikasını bununla doğrular
+save_app_ca() {
+    kube get configmap gateway-ca -o jsonpath='{.data.ca\.crt}' > "$APP_CA"
+    test -s "$APP_CA"
+}
+
 apply() {
     setup
+    retry save_app_ca
     # Cluster dosyanın tamamını kontrol eder ama hiçbir şey kurmaz; hata varsa kurulum başlamaz
     retry kube apply --dry-run=server -f "$MANIFEST"
     # Geri dönüş için çalışan sürümler kaydedilir
@@ -105,21 +112,26 @@ apply() {
     wait_for deployment/frontend
 }
 
+# Sertifika doğrulanır; geçersizse istek başarısız olur
+web() {
+    curl -fsS --cacert "$APP_CA" --max-time 15 "$@"
+}
+
 # Sayfa → API → veritabanı yolunun tamamı denenir; eklenen kayıt sonda silinir
 smoke_test() {
     echo "1. Sayfa açılıyor mu?"
-    curl -fsS --max-time 15 --retry 5 --retry-delay 3 --retry-all-errors "$APP_URL/" | grep -q 'id="root"'
+    web --retry 5 --retry-delay 3 --retry-all-errors "$APP_URL/" | grep -q 'id="root"'
 
     echo "2. API veritabanından okuyor mu?"
-    curl -fsS --max-time 15 --retry 5 --retry-delay 3 --retry-all-errors "$APP_URL/api/todos" > /dev/null
+    web --retry 5 --retry-delay 3 --retry-all-errors "$APP_URL/api/todos" > /dev/null
 
     echo "3. Kayıt ekleniyor ve geri okunuyor mu?"
     title="smoke-test-$IMAGE_TAG"
-    created=$(curl -fsS --max-time 15 -H 'Content-Type: application/json' -d "{\"title\":\"$title\"}" "$APP_URL/api/todos")
+    created=$(web -H 'Content-Type: application/json' -d "{\"title\":\"$title\"}" "$APP_URL/api/todos")
     id=$(echo "$created" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
     test -n "$id"
-    trap 'curl -fsS --max-time 15 -X DELETE "$APP_URL/api/todos/$id" > /dev/null' EXIT
-    curl -fsS --max-time 15 "$APP_URL/api/todos/$id" | grep -q "$title"
+    trap 'web -X DELETE "$APP_URL/api/todos/$id" > /dev/null' EXIT
+    web "$APP_URL/api/todos/$id" | grep -q "$title"
 
     echo "Smoke test geçti"
 }

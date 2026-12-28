@@ -47,12 +47,11 @@ deny contains msg if {
 	msg := sprintf("%s: '%s' image'ı digest (@sha256:...) ile sabitlenmeli: %s", [resource, container.name, container.image])
 }
 
-# Dışarıya sadece frontend pod'ları açılabilir
+# Hiçbir uygulama doğrudan dışarıya açılamaz; dışarıdan gelen trafiğin tek girişi Gateway'dir
 deny contains msg if {
 	input.kind == "Service"
 	exposed_service
-	object.get(input.spec, ["selector", "app"], "") != "frontend"
-	msg := sprintf("%s: dışarıya sadece frontend açılabilir, type: ClusterIP kullanın", [resource])
+	msg := sprintf("%s: doğrudan dışarıya açılamaz, type: ClusterIP ve HTTPRoute kullanın", [resource])
 }
 
 # Container root çalışamaz

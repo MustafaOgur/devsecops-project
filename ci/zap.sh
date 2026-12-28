@@ -1,13 +1,13 @@
 #!/bin/sh
 # ZAP taramasının öncesi ve sonrası: sh ci/zap.sh prepare | cleanup
-# Jenkins'ten gelen değişkenler: APP_URL, IMAGE_PREFIX, IMAGE_TAG
+# Jenkins'ten gelen değişkenler: APP_URL, APP_CA, IMAGE_PREFIX, IMAGE_TAG
 set -eu
 
 TODOS_URL="$APP_URL/api/todos"
 out='reports/zap'
 
 api() {
-    curl -fsS --max-time 30 "$@"
+    curl -fsS --cacert "$APP_CA" --max-time 30 "$@"
 }
 
 prepare() {

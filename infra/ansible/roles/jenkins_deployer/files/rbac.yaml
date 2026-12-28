@@ -28,6 +28,10 @@ rules:
   - apiGroups: ["security.istio.io"]
     resources: ["peerauthentications", "authorizationpolicies"]
     verbs: ["get", "list", "create", "patch"]
+  # Dışarıdan gelen trafiğin yolu. Gateway'in kendisi yönetici tarafından kurulur.
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["httproutes"]
+    verbs: ["get", "list", "create", "patch"]
   # Önceki sürüme dönmek (kubectl rollout undo) için sürüm geçmişi
   - apiGroups: ["apps"]
     resources: ["replicasets"]

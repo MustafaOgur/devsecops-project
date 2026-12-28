@@ -1,0 +1,61 @@
+# Alan adı olmadığı için sertifikayı kendi kök sertifikamız imzalar:
+# selfsigned → devsecops-ca (kök sertifika) → todo-tls (HTTPS sertifikası)
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: devsecops-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: devsecops-ca
+  secretName: devsecops-ca
+  # 10 yıl
+  duration: 87600h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    # Yenilenince anahtar aynı kalır; kök sertifikaya güvenen yerler bozulmaz
+    rotationPolicy: Never
+  issuerRef:
+    kind: ClusterIssuer
+    name: selfsigned
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: devsecops-ca
+spec:
+  ca:
+    secretName: devsecops-ca
+---
+# Gateway'in tarayıcıya gösterdiği sertifika
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: todo-tls
+  namespace: istio-ingress
+spec:
+  commonName: todo-tls
+  secretName: todo-tls
+  ipAddresses:
+    - {{ ansible_host }}
+  # 90 gün geçerli, bitmesine 30 gün kala yenilenir
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - server auth
+  issuerRef:
+    kind: ClusterIssuer
+    name: devsecops-ca

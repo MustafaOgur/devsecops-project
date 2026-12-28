@@ -1,0 +1,14 @@
+# Dışarıdan gelen istekler frontend'e gider; API isteklerini backend'e Nginx iletir.
+# Gateway cluster kurulumunun parçasıdır (infra/ansible/roles/gateway): https://192.168.56.20:30443
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: frontend
+spec:
+  parentRefs:
+    - name: todo-gateway
+      namespace: istio-ingress
+  rules:
+    - backendRefs:
+        - name: frontend
+          port: 8080

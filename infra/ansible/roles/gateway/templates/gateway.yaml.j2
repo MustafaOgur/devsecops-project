@@ -1,0 +1,60 @@
+# Istio'nun Gateway için oluşturduğu Service ve pod'un ayarları
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: todo-gateway
+  namespace: istio-ingress
+data:
+  # VM'de yük dengeleyici yok, HTTPS node'un sabit portundan açılır
+  service: |
+    spec:
+      type: NodePort
+      ports:
+        - port: 443
+          nodePort: {{ gateway_https_node_port }}
+        # Sağlık kontrolü portu dışarıya açılmaz
+        - port: 15021
+          $patch: delete
+  deployment: |
+    spec:
+      template:
+        spec:
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: istio-proxy
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 256Mi
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: todo-gateway
+  namespace: istio-ingress
+spec:
+  gatewayClassName: istio
+  infrastructure:
+    parametersRef:
+      group: ""
+      kind: ConfigMap
+      name: todo-gateway
+  listeners:
+    - name: https
+      port: 443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: todo-tls
+      # Sadece uygulamanın namespace'i HTTPRoute bağlayabilir
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: devsecops

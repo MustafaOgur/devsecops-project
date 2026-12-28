@@ -29,3 +29,9 @@
   become: true
   roles:
     - istio
+
+- name: Install HTTPS gateway
+  hosts: control_plane
+  become: true
+  roles:
+    - gateway

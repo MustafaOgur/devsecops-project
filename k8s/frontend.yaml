@@ -1,16 +1,15 @@
-# Uygulamanın dışarıya açık tek kapısı: http://192.168.56.20:30080
+# Sadece cluster içinden ulaşılır; dışarıdan gelen trafiği Gateway iletir (http-route.yaml)
 apiVersion: v1
 kind: Service
 metadata:
   name: frontend
 spec:
-  type: NodePort
+  type: ClusterIP
   selector:
     app: frontend
   ports:
     - name: http
       port: 8080
-      nodePort: 30080
 ---
 apiVersion: apps/v1
 kind: Deployment

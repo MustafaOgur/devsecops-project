@@ -77,13 +77,11 @@ test_cronjob_is_checked if {
 	only_error(resource, "izin verilen bir image değil")
 }
 
-test_exposed_database if only_error(service("NodePort", "postgres"), "sadece frontend")
+test_exposed_database if only_error(service("NodePort", "postgres"), "doğrudan dışarıya açılamaz")
 
-test_exposed_backend if only_error(service("LoadBalancer", "backend"), "sadece frontend")
+test_exposed_backend if only_error(service("LoadBalancer", "backend"), "doğrudan dışarıya açılamaz")
 
-test_exposed_frontend_passes if {
-	count(kubernetes.deny) == 0 with input as service("NodePort", "frontend")
-}
+test_exposed_frontend if only_error(service("NodePort", "frontend"), "doğrudan dışarıya açılamaz")
 
 test_internal_service_passes if {
 	count(kubernetes.deny) == 0 with input as service("ClusterIP", "postgres")
