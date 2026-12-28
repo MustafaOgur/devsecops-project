@@ -1,0 +1,52 @@
+# Yönetici şifresini paket rastgele üretir ve "grafana" Secret'ında saklar
+adminUser: admin
+rbac:
+  # Grafana Kubernetes API'sini kullanmaz
+  create: false
+automountServiceAccountToken: false
+testFramework:
+  enabled: false
+deploymentStrategy:
+  type: Recreate
+resources:
+  requests:
+    cpu: 20m
+    memory: 128Mi
+  limits:
+    memory: 256Mi
+# Açılış için en fazla 10 dakika tanınır; livenessProbe ancak açılış bitince başlar
+startupProbe:
+  httpGet:
+    path: /healthz
+    port: grafana
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 60
+grafana.ini:
+  analytics:
+    check_for_updates: false
+    reporting_enabled: false
+  plugins:
+    # Açılışta internetten ek paket indirilmez
+    preinstall_disabled: true
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        url: http://prometheus-server.monitoring
+        isDefault: true
+        jsonData:
+          timeInterval: 15s
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: istio
+        folder: Istio
+        type: file
+        options:
+          path: /var/lib/grafana/dashboards/istio
+dashboardsConfigMaps:
+  istio: istio-dashboards

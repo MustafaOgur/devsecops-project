@@ -1,0 +1,33 @@
+auth:
+  # Giriş ekranı yok: ekrana sadece kubectl port-forward ile, yani kubeconfig sahibi ulaşır
+  strategy: anonymous
+deployment:
+  # Kiali cluster'da hiçbir şeyi değiştiremez
+  view_only_mode: true
+  # Sadece Istio'nun ve uygulamanın namespace'lerini görür
+  cluster_wide_access: false
+  discovery_selectors:
+    default:
+      - matchExpressions:
+          - key: kubernetes.io/metadata.name
+            operator: In
+            values: ["istio-system", "istio-ingress", "devsecops"]
+  image_pull_policy: IfNotPresent
+  # Ağ kuralları files/namespace.yaml dosyasında; paketinki herkese açıktır
+  network_policy:
+    enabled: false
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+external_services:
+  istio:
+    root_namespace: istio-system
+  prometheus:
+    url: http://prometheus-server.monitoring
+  grafana:
+    enabled: false
+  tracing:
+    enabled: false

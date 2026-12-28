@@ -1,0 +1,15 @@
+prometheus_chart_version: "31.3.3"
+grafana_chart_version: "15.7.0"
+# Kiali'nin desteklediği Istio sürümleri sınırlıdır; Istio yükseltilince birlikte kontrol edilir
+kiali_chart_version: "2.36.1"
+# Istio'nun Grafana için hazırladığı panolar; adres roles/istio'daki sürümle aynı olmalı
+istio_dashboards_url: "https://raw.githubusercontent.com/istio/istio/1.32.2/manifests/addons/dashboards"
+istio_dashboards:
+  # Gateway'den geçen istekler: sayı, hata oranı, süre
+  - name: istio-mesh-dashboard.gen.json
+    checksum: "sha256:d1f8f1f0c61722ffebada80b4ea50a17d99e5dfd62efd658d0f79635437afc74"
+  - name: istio-workload-dashboard.json
+    checksum: "sha256:0a9b4c2cec355b85fe941db9215467b0ca0bfd85c44598c99fbfe91eb539a1de"
+  # Pod'lar arasındaki bağlantılar
+  - name: ztunnel-dashboard.gen.json
+    checksum: "sha256:66b6b15099eb9b497cba8655835f4e8cc485fd0ef61ee8e4ed545ee26553cfe8"

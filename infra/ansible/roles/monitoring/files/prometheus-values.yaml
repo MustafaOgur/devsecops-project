@@ -1,0 +1,77 @@
+server:
+  # Sadece bu namespace'lerdeki pod'ları görebilir (yetki tanımı namespace.yaml dosyasında)
+  namespaces: ["istio-system", "istio-ingress"]
+  useExistingClusterRoleName: prometheus-pod-reader
+  global:
+    scrape_interval: 15s
+    evaluation_interval: 15s
+  # Hangisine önce ulaşılırsa eski ölçümler silinir
+  retention: 7d
+  retentionSize: 1500MB
+  persistentVolume:
+    storageClass: local-path
+    size: 2Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    runAsGroup: 65534
+    fsGroup: 65534
+    seccompProfile:
+      type: RuntimeDefault
+  containerSecurityContext: &container_security
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+# Ayar değişince Prometheus'a yeniden okutan yardımcı container
+configmapReload:
+  prometheus:
+    containerSecurityContext: *container_security
+    resources:
+      requests:
+        cpu: 5m
+        memory: 16Mi
+      limits:
+        memory: 64Mi
+
+# Sadece Istio'nun pod'ları okunur; adresleri pod'lardaki prometheus.io/* işaretlerinden bulunur
+scrapeConfigs:
+  kubernetes-pods:
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: ["istio-system", "istio-ingress"]
+  prometheus:
+    enabled: false
+  kubernetes-api-servers:
+    enabled: false
+  kubernetes-nodes:
+    enabled: false
+  kubernetes-nodes-cadvisor:
+    enabled: false
+  kubernetes-service-endpoints:
+    enabled: false
+  kubernetes-service-endpoints-slow:
+    enabled: false
+  prometheus-pushgateway:
+    enabled: false
+  kubernetes-services:
+    enabled: false
+  kubernetes-pods-slow:
+    enabled: false
+
+# Pakette hazır gelen ama Istio'yu izlemek için gerekmeyen parçalar
+alertmanager:
+  enabled: false
+kube-state-metrics:
+  enabled: false
+prometheus-node-exporter:
+  enabled: false
+prometheus-pushgateway:
+  enabled: false
