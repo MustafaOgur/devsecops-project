@@ -1,0 +1,52 @@
+# Kubescape'in kullandığı hesap. Bu namespace'te pod çalışmaz, sadece hesap durur.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kubescape
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cluster-reader
+  namespace: kubescape
+automountServiceAccountToken: false
+---
+# Taramanın ihtiyaç duyduğu 18 kaynak türü, sadece okuma. Secret'lar listede yoktur, içerikleri okunamaz.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescape-cluster-reader
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps", "namespaces", "nodes", "pods", "serviceaccounts"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["daemonsets", "deployments", "replicasets", "statefulsets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["batch"]
+    resources: ["cronjobs", "jobs"]
+    verbs: ["get", "list"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "list"]
+  - apiGroups: ["cilium.io"]
+    resources: ["ciliumclusterwidenetworkpolicies", "ciliumnetworkpolicies"]
+    verbs: ["get", "list"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterrolebindings", "clusterroles", "rolebindings", "roles"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kubescape-cluster-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubescape-cluster-reader
+subjects:
+  - kind: ServiceAccount
+    name: cluster-reader
+    namespace: kubescape

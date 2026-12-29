@@ -1,0 +1,8 @@
+# Cluster'da çalışan pod'ların, yetkilerin ve ağ kurallarının ayarlarını NSA'in Kubernetes rehberine göre denetler.
+# Sadece okur, hiçbir şeyi değiştirmez.
+- name: Scan the running cluster with Kubescape
+  hosts: control_plane
+  become: true
+  gather_facts: false
+  roles:
+    - kubescape

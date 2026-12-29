@@ -1,0 +1,9 @@
+kubescape_version: "4.0.23"
+# Paketin özeti; sürüm değişince bu değer de güncellenir
+kubescape_checksum: "sha256:4b390827894f0543d83dc9bd1744907074eb034c7c40d4b803784a44b1c03563"
+# Kural listesinin sürümü; sabit olduğu için iki taramanın sonucu karşılaştırılabilir
+kubescape_controls_version: "v2.0.39"
+kubescape_framework: "nsa"
+kubescape_dir: "/opt/kubescape-{{ kubescape_version }}"
+# Rapor cluster'ın zayıf yanlarını listeler; reports/ klasörü repoya gitmez
+kubescape_report_dir: "{{ playbook_dir }}/../reports"
