@@ -1,0 +1,10 @@
+# cert-manager'a hiçbir pod bağlanmaz. API sunucusunun istekleri ve sağlık kontrolleri
+# node'un kendisinden gelir, Cilium bunlara her zaman izin verir.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: cert-manager
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]

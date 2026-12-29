@@ -81,6 +81,7 @@ falcosidekick:
   podSecurityContext:
     runAsNonRoot: true
     runAsUser: 1234
+    runAsGroup: 1234
     fsGroup: 1234
     seccompProfile:
       type: RuntimeDefault
