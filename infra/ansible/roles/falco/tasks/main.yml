@@ -1,0 +1,47 @@
+# Falco: çalışan pod'lardaki şüpheli davranışları yakalar, Falcosidekick uyarıları Slack'e gönderir
+
+- name: Create the falco namespace and network policies
+  ansible.builtin.command:
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf apply -f -
+    stdin: "{{ lookup('ansible.builtin.file', 'namespace.yaml') }}"
+  register: falco_namespace
+  changed_when: falco_namespace.stdout is search('created|configured')
+
+# Sadece var mı diye bakılır, içeriği okunmaz
+- name: Look for the Slack secret
+  ansible.builtin.command: >-
+    kubectl --kubeconfig /etc/kubernetes/admin.conf
+    -n falco get secret falco-slack --ignore-not-found -o name
+  register: falco_slack_secret
+  changed_when: false
+
+- name: Stop if the Slack secret is missing
+  ansible.builtin.assert:
+    that: falco_slack_secret.stdout | length > 0
+    fail_msg: "Slack adresi kayıtlı değil. Önce 'make falco-slack' çalıştırın."
+    quiet: true
+
+- name: Install Falco
+  kubernetes.core.helm:
+    name: falco
+    chart_ref: falco
+    chart_repo_url: https://falcosecurity.github.io/charts
+    chart_version: "{{ falco_chart_version }}"
+    release_namespace: falco
+    kubeconfig: /etc/kubernetes/admin.conf
+    binary_path: /usr/local/bin/helm
+    wait: true
+    timeout: 20m
+    values: "{{ falco_values | combine(falco_rules) }}"
+  vars:
+    falco_values: "{{ lookup('ansible.builtin.file', 'falco-values.yaml') | from_yaml }}"
+    falco_rules:
+      customRules:
+        devsecops-rules.yaml: "{{ lookup('ansible.builtin.file', 'devsecops-rules.yaml') }}"
+
+# Helm tek node'da Falco pod'u hazır olmadan da bitebilir
+- name: Wait for Falco to be ready
+  ansible.builtin.command: >-
+    kubectl --kubeconfig /etc/kubernetes/admin.conf
+    -n falco rollout status daemonset/falco --timeout=600s
+  changed_when: false

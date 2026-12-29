@@ -10,9 +10,9 @@ export ANSIBLE_CONFIG := $(CURDIR)/$(ANSIBLE_DIR)/ansible.cfg
 # kubectl komutları bu projenin cluster'ını kullanır (dosyayı kubeconfig.yml yazar)
 export KUBECONFIG := $(HOME)/.kube/config-devsecops
 
-PLAYBOOKS := site.yml kubeconfig.yml jenkins.yml kube-bench.yml monitoring.yml
+PLAYBOOKS := site.yml kubeconfig.yml jenkins.yml kube-bench.yml monitoring.yml falco.yml
 
-.PHONY: help ping check kubeadm kubeadm-kubeconfig jenkins-account kube-bench monitoring grafana kiali prometheus nodes pods
+.PHONY: help ping check kubeadm kubeadm-kubeconfig jenkins-account kube-bench monitoring grafana kiali prometheus falco-slack falco nodes pods
 
 help: ## List available commands
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -47,6 +47,18 @@ kiali: ## Open Kiali on http://localhost:20001 (Ctrl+C to stop)
 
 prometheus: ## Open Prometheus on http://localhost:9090 (Ctrl+C to stop)
 	kubectl -n monitoring port-forward svc/prometheus-server 9090:80
+
+# Adres ekranda görünmez ve dosyaya yazılmaz; doğrudan cluster'daki Secret'a gider
+falco-slack: ## Save the Slack webhook address for Falco alerts (asks for it)
+	@kubectl apply -f $(ANSIBLE_DIR)/roles/falco/files/namespace.yaml > /dev/null
+	@read -rsp "Slack webhook: " url && echo && [[ "$$url" == https://hooks.slack.com/* ]] \
+		|| { echo "Adres https://hooks.slack.com/ ile başlamalı"; exit 1; }; \
+	printf '%s' "$$url" | kubectl -n falco create secret generic falco-slack \
+		--from-file=SLACK_WEBHOOKURL=/dev/stdin --dry-run=client -o yaml \
+		| kubectl apply --server-side -f -
+
+falco: ## Install Falco (run falco-slack first)
+	cd $(ANSIBLE_DIR) && ansible-playbook falco.yml
 
 nodes: ## List nodes
 	kubectl get nodes -o wide
