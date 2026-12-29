@@ -49,6 +49,8 @@
           requests:
             cpu: 20m
             memory: 64Mi
+          limits:
+            memory: 256Mi
     # Trafiği şifreleyen ortak vekil
     - name: ztunnel
       chart: ztunnel
@@ -57,3 +59,12 @@
           requests:
             cpu: 50m
             memory: 64Mi
+          limits:
+            memory: 256Mi
+
+- name: Restrict access to the Istio pods
+  ansible.builtin.command:
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf apply -f -
+    stdin: "{{ lookup('ansible.builtin.file', 'network-policy.yaml') }}"
+  register: istio_network_policy
+  changed_when: istio_network_policy.stdout is search('created|configured')

@@ -1,0 +1,129 @@
+- name: Create Kubescape directory
+  ansible.builtin.file:
+    path: "{{ kubescape_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Download Kubescape
+  ansible.builtin.get_url:
+    url: "https://github.com/kubescape/kubescape/releases/download/v{{ kubescape_version }}/kubescape_{{ kubescape_version }}_linux_amd64.tar.gz"
+    checksum: "{{ kubescape_checksum }}"
+    dest: "{{ kubescape_dir }}/kubescape.tar.gz"
+    mode: "0644"
+
+- name: Extract Kubescape
+  ansible.builtin.unarchive:
+    src: "{{ kubescape_dir }}/kubescape.tar.gz"
+    dest: "{{ kubescape_dir }}"
+    remote_src: true
+    owner: root
+    group: root
+    creates: "{{ kubescape_dir }}/kubescape"
+
+- name: Create the read-only scan account
+  ansible.builtin.command:
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf apply -f -
+    stdin: "{{ lookup('ansible.builtin.file', 'rbac.yaml') }}"
+  register: kubescape_rbac
+  changed_when: kubescape_rbac.stdout is search('created|configured')
+
+# Bilerek kabul edilen bulgular; dosya repoda durur
+- name: Copy the accepted findings
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../policy/kubescape-exceptions.json"
+    dest: "{{ kubescape_dir }}/exceptions.json"
+    mode: "0644"
+
+- name: Create a token that expires in one hour
+  ansible.builtin.command: >-
+    kubectl --kubeconfig /etc/kubernetes/admin.conf
+    -n kubescape create token cluster-reader --duration=1h
+  register: kubescape_token
+  changed_when: false
+  no_log: true
+
+- name: Scan the cluster
+  block:
+    - name: Write the scan account kubeconfig
+      ansible.builtin.copy:
+        content: "{{ kubescape_kubeconfig | to_nice_yaml }}"
+        dest: "{{ kubescape_dir }}/kubeconfig"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      changed_when: false
+      vars:
+        kubescape_kubeconfig:
+          apiVersion: v1
+          kind: Config
+          clusters:
+            - name: devsecops
+              cluster:
+                server: "https://{{ ansible_host }}:6443"
+                certificate-authority: /etc/kubernetes/pki/ca.crt
+          users:
+            - name: cluster-reader
+              user:
+                token: "{{ kubescape_token.stdout }}"
+          contexts:
+            - name: devsecops
+              context:
+                cluster: devsecops
+                user: cluster-reader
+          current-context: devsecops
+
+    # --keep-local: sonuç Kubescape'in internetteki servisine gönderilmez. Bulgu olması komutu başarısız yapmaz.
+    - name: Run Kubescape
+      ansible.builtin.command:
+        cmd: >-
+          ./kubescape scan framework {{ kubescape_framework }}
+          --controls-version {{ kubescape_controls_version }}
+          --exceptions exceptions.json
+          --keep-local
+          --verbose
+          --format pretty-printer,html,json
+          --output {{ kubescape_dir }}/report
+        chdir: "{{ kubescape_dir }}"
+      environment:
+        KUBECONFIG: "{{ kubescape_dir }}/kubeconfig"
+        KS_CACHE_DIR: "{{ kubescape_dir }}/cache"
+        KS_SKIP_UPDATE_CHECK: "true"
+      register: kubescape_scan
+      changed_when: false
+  always:
+    - name: Delete the scan account kubeconfig
+      ansible.builtin.file:
+        path: "{{ kubescape_dir }}/kubeconfig"
+        state: absent
+      changed_when: false
+
+- name: Save the reports on the control machine
+  ansible.builtin.fetch:
+    src: "{{ kubescape_dir }}/report.{{ item }}"
+    dest: "{{ kubescape_report_dir }}/kubescape.{{ item }}"
+    flat: true
+  loop: ["html", "json"]
+  changed_when: false
+
+- name: Read the results
+  ansible.builtin.slurp:
+    src: "{{ kubescape_dir }}/report.json"
+  register: kubescape_json
+  no_log: true
+
+# Önem sırasına göre: seviye, kural numarası, kural adı, kuralı geçemeyen kaynak sayısı
+- name: Show failed controls and the score
+  ansible.builtin.debug:
+    msg: >-
+      {%- set lines = [] -%}
+      {%- for level in ['Critical', 'High', 'Medium', 'Low'] -%}
+      {%- for c in summary.controls.values() if c.status == 'failed' and c.severity == level -%}
+      {%- set _ = lines.append(level ~ ' | ' ~ c.controlID ~ ' | ' ~ c.name ~ ' | ' ~ c.ResourceCounters.failedResources) -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ lines + ['Uyum puanı: ' ~ (summary.complianceScore | round(1)) ~ ' / 100', 'Rapor: infra/reports/kubescape.html'] }}
+  vars:
+    summary: "{{ (kubescape_json.content | b64decode | from_json).summaryDetails }}"

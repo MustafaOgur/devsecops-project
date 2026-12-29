@@ -10,9 +10,9 @@ export ANSIBLE_CONFIG := $(CURDIR)/$(ANSIBLE_DIR)/ansible.cfg
 # kubectl komutları bu projenin cluster'ını kullanır (dosyayı kubeconfig.yml yazar)
 export KUBECONFIG := $(HOME)/.kube/config-devsecops
 
-PLAYBOOKS := site.yml kubeconfig.yml jenkins.yml kube-bench.yml monitoring.yml falco.yml
+PLAYBOOKS := site.yml kubeconfig.yml jenkins.yml kube-bench.yml monitoring.yml falco.yml kubescape.yml
 
-.PHONY: help ping check kubeadm kubeadm-kubeconfig jenkins-account kube-bench monitoring grafana kiali prometheus falco-slack falco nodes pods
+.PHONY: help ping check kubeadm kubeadm-kubeconfig jenkins-account kube-bench kubescape monitoring grafana kiali prometheus falco-slack falco nodes pods
 
 help: ## List available commands
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -34,6 +34,9 @@ jenkins-account: ## Create the application namespace and the Jenkins deploy acco
 
 kube-bench: ## Check the cluster against the CIS Kubernetes Benchmark
 	cd $(ANSIBLE_DIR) && ansible-playbook kube-bench.yml
+
+kubescape: ## Scan the running workloads against the NSA Kubernetes guide
+	cd $(ANSIBLE_DIR) && ansible-playbook kubescape.yml
 
 monitoring: ## Install Prometheus, Grafana and Kiali
 	cd $(ANSIBLE_DIR) && ansible-playbook monitoring.yml

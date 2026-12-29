@@ -1,0 +1,220 @@
+[
+  {
+    "name": "kube-system",
+    "policyType": "postureExceptionPolicy",
+    "actions": ["disable"],
+    "reason": "Kubernetes ve Cilium bileşenleri node'un ağını ve dosyalarını kullanır; ayarları kubeadm ve Cilium belirler, node ayarlarını kube-bench denetler.",
+    "resources": [
+      {"designatorType": "Attributes", "attributes": {"namespace": "kube-system"}}
+    ],
+    "posturePolicies": [
+      {"controlID": "C-0012"},
+      {"controlID": "C-0013"},
+      {"controlID": "C-0016"},
+      {"controlID": "C-0017"},
+      {"controlID": "C-0030"},
+      {"controlID": "C-0034"},
+      {"controlID": "C-0041"},
+      {"controlID": "C-0044"},
+      {"controlID": "C-0046"},
+      {"controlID": "C-0055"},
+      {"controlID": "C-0057"},
+      {"controlID": "C-0270"},
+      {"controlID": "C-0271"}
+    ]
+  },
+  {
+    "name": "falco-agent",
+    "policyType": "postureExceptionPolicy",
+    "actions": ["disable"],
+    "reason": "Falco çekirdek olaylarını okur; bunun için root ve ek yetki gerekir.",
+    "resources": [
+      {"designatorType": "Attributes", "attributes": {"namespace": "falco", "kind": "DaemonSet", "name": "falco"}}
+    ],
+    "posturePolicies": [
+      {"controlID": "C-0013"},
+      {"controlID": "C-0016"},
+      {"controlID": "C-0017"},
+      {"controlID": "C-0034"},
+      {"controlID": "C-0046"},
+      {"controlID": "C-0055"},
+      {"controlID": "C-0057"}
+    ]
+  },
+  {
+    "name": "istio-node-agents",
+    "policyType": "postureExceptionPolicy",
+    "actions": ["disable"],
+    "reason": "istio-cni ve ztunnel, pod trafiğini yönlendirmek için node ağında yetki ister.",
+    "resources": [
+      {"designatorType": "Attributes", "attributes": {"namespace": "istio-system", "kind": "DaemonSet", "name": "istio-cni-node"}},
+      {"designatorType": "Attributes", "attributes": {"namespace": "istio-system", "kind": "DaemonSet", "name": "ztunnel"}}
+    ],
+    "posturePolicies": [
+      {"controlID": "C-0013"},
+      {"controlID": "C-0016"},
+      {"controlID": "C-0017"},
+      {"controlID": "C-0034"},
+      {"controlID": "C-0046"},
+      {"controlID": "C-0055"},
+      {"controlID": "C-0057"}
+    ]
+  },
+  {
+    "name": "istio-cni-config",
+    "policyType": "postureExceptionPolicy",
+    "actions": ["disable"],
+    "reason": "Dosyada parola yok; kural ayar adındaki bir kelimeye takılıyor.",
+    "resources": [
+      {"designatorType": "Attributes", "attributes": {"namespace": "istio-system", "kind": "ConfigMap", "name": "istio-cni-config"}}
+    ],
+    "posturePolicies": [
+      {"controlID": "C-0012"}
+    ]
+  },
+  {
+    "name": "istiod",
+    "policyType": "postureExceptionPolicy",
+    "actions": ["disable"],
+    "reason": "Kuralları Kubernetes API'den okur. Güvenlik ayarlarını Istio'nun chart'ı belirler.",
+    "resources": [
+      {"designatorType": "Attributes", "attributes": {"namespace": "istio-system", "kind": "Deployment", "name": "istiod"}}
+    ],
+    "posturePolicies": [
+      {"controlID": "C-0013"},
+      {"controlID": "C-0034"},
+      {"controlID": "C-0055"}
+    ]
+  },
+  {
+    "name": "cert-manager",
+    "policyType": "postureExceptionPolicy",
+    "actions": ["disable"],
+    "reason": "Sertifikaları Kubernetes API üzerinden yönetir. Root çalışmaz, sadece grup numarası (runAsGroup) yazılı değil.",
+    "resources": [
+      {"designatorType": "Attributes", "attributes": {"namespace": "cert-manager", "kind": "Deployment"}}
+    ],
+    "posturePolicies": [
+      {"controlID": "C-0013"},
+      {"controlID": "C-0034"}
+    ]
+  },
+  {
+    "name": "api-token-needed",
+    "policyType": "postureExceptionPolicy",
+    "actions": ["disable"],
+    "reason": "Bu pod'lar Kubernetes API'yi okuduğu için hesap anahtarına ihtiyaç duyar.",
+    "resources": [
+      {"designatorType": "Attributes", "attributes": {"namespace": "monitoring", "kind": "Deployment", "name": "kiali"}},
+      {"designatorType": "Attributes", "attributes": {"namespace": "monitoring", "kind": "Deployment", "name": "prometheus-server"}}
+    ],
+    "posturePolicies": [
+      {"controlID": "C-0034"}
+    ]
+  },
+  {
+    "name": "api-token-without-rights",
+    "policyType": "postureExceptionPolicy",
+    "actions": ["disable"],
+    "reason": "Pod'ları Istio ve Falco'nun chart'ı oluşturur; hesaplarının Kubernetes'te neredeyse hiç yetkisi yok.",
+    "resources": [
+      {"designatorType": "Attributes", "attributes": {"namespace": "istio-ingress", "kind": "Deployment", "name": "todo-gateway-istio"}},
+      {"designatorType": "Attributes", "attributes": {"namespace": "falco", "kind": "Deployment", "name": "falco-falcosidekick"}}
+    ],
+    "posturePolicies": [
+      {"controlID": "C-0034"}
+    ]
+  },
+  {
+    "name": "kiali",
+    "policyType": "postureExceptionPolicy",
+    "actions": ["disable"],
+    "reason": "Root çalışmaz, sadece grup numarası (runAsGroup) yazılı değil. ConfigMap'teki imza anahtarı giriş ekranı kapalı olduğu için kullanılmıyor.",
+    "resources": [
+      {"designatorType": "Attributes", "attributes": {"namespace": "monitoring", "kind": "Deployment", "name": "kiali"}},
+      {"designatorType": "Attributes", "attributes": {"namespace": "monitoring", "kind": "ConfigMap", "name": "kiali"}}
+    ],
+    "posturePolicies": [
+      {"controlID": "C-0012"},
+      {"controlID": "C-0013"}
+    ]
+  },
+  {
+    "name": "local-path-provisioner",
+    "policyType": "postureExceptionPolicy",
+    "actions": ["disable"],
+    "reason": "Disk alanını node üzerinde açar; ayarlarını kendi kurulum dosyası belirler.",
+    "resources": [
+      {"designatorType": "Attributes", "attributes": {"namespace": "local-path-storage", "kind": "Deployment", "name": "local-path-provisioner"}}
+    ],
+    "posturePolicies": [
+      {"controlID": "C-0013"},
+      {"controlID": "C-0016"},
+      {"controlID": "C-0017"},
+      {"controlID": "C-0030"},
+      {"controlID": "C-0034"},
+      {"controlID": "C-0055"},
+      {"controlID": "C-0271"}
+    ]
+  },
+  {
+    "name": "cpu-limits",
+    "policyType": "postureExceptionPolicy",
+    "actions": ["disable"],
+    "reason": "Altyapı pod'larında işlemci sınırı yavaşlatır; bellek sınırı ve işlemci isteği yeterli. Uygulamada sınır zorunlu.",
+    "resources": [
+      {"designatorType": "Attributes", "attributes": {"namespace": "cert-manager"}},
+      {"designatorType": "Attributes", "attributes": {"namespace": "falco"}},
+      {"designatorType": "Attributes", "attributes": {"namespace": "istio-system"}},
+      {"designatorType": "Attributes", "attributes": {"namespace": "local-path-storage"}},
+      {"designatorType": "Attributes", "attributes": {"namespace": "monitoring"}}
+    ],
+    "posturePolicies": [
+      {"controlID": "C-0270"}
+    ]
+  },
+  {
+    "name": "cluster-admin-groups",
+    "policyType": "postureExceptionPolicy",
+    "actions": ["disable"],
+    "reason": "Kubernetes'in kendi yönetici grupları; kubeadm bunlarla kurulur.",
+    "resources": [
+      {"designatorType": "Attributes", "attributes": {"kind": "Group", "name": "system:masters"}},
+      {"designatorType": "Attributes", "attributes": {"kind": "Group", "name": "kubeadm:cluster-admins"}}
+    ],
+    "posturePolicies": [
+      {"controlID": "C-0002"},
+      {"controlID": "C-0035"}
+    ]
+  },
+  {
+    "name": "namespaces-without-network-policy",
+    "policyType": "postureExceptionPolicy",
+    "actions": ["disable"],
+    "reason": "kube-system ve local-path-storage dışındakilerde pod çalışmaz.",
+    "resources": [
+      {"designatorType": "Attributes", "attributes": {"kind": "Namespace", "name": "cilium-secrets"}},
+      {"designatorType": "Attributes", "attributes": {"kind": "Namespace", "name": "default"}},
+      {"designatorType": "Attributes", "attributes": {"kind": "Namespace", "name": "kube-node-lease"}},
+      {"designatorType": "Attributes", "attributes": {"kind": "Namespace", "name": "kube-public"}},
+      {"designatorType": "Attributes", "attributes": {"kind": "Namespace", "name": "kube-system"}},
+      {"designatorType": "Attributes", "attributes": {"kind": "Namespace", "name": "kubescape"}},
+      {"designatorType": "Attributes", "attributes": {"kind": "Namespace", "name": "local-path-storage"}}
+    ],
+    "posturePolicies": [
+      {"controlID": "C-0054"}
+    ]
+  },
+  {
+    "name": "pod-security-policy",
+    "policyType": "postureExceptionPolicy",
+    "actions": ["disable"],
+    "reason": "PSP, Kubernetes 1.25'te kaldırıldı; yerine namespace'lerdeki Pod Security ayarı kullanılıyor.",
+    "resources": [
+      {"designatorType": "Attributes", "attributes": {"namespace": "kube-system", "kind": "Pod", "name": "kube-apiserver-.*"}}
+    ],
+    "posturePolicies": [
+      {"controlID": "C-0068"}
+    ]
+  }
+]
