@@ -1,0 +1,38 @@
+# Uygulamaya özel kurallar; Falco'nun hazır kurallarına eklenir.
+# spawned_process, open_read ve container hazır kural dosyasında tanımlıdır.
+
+# Uygulama pod'larında bu programlar hiç kullanılmaz. Saldırgan dışarıdan dosya indirmek veya bağlantı kurmak için kullanır.
+- rule: Network tool in application pod
+  desc: A download or network tool was started in an application pod
+  condition: >
+    spawned_process
+    and container
+    and k8s.ns.name = "devsecops"
+    and proc.name in (wget, curl, nc, ncat, telnet, ssh, scp, apk, apt, apt-get, pip, pip3)
+  output: Network tool started in application pod | command=%proc.cmdline parent=%proc.pname user_uid=%user.uid pod=%k8s.pod.name container=%container.name
+  priority: WARNING
+  tags: [devsecops, network]
+
+# Veritabanı dosyalarını sadece PostgreSQL okur; başka bir program okuyorsa veriler kopyalanıyor olabilir
+- rule: Database files read by another program
+  desc: A program other than PostgreSQL read the database files
+  condition: >
+    open_read
+    and container
+    and k8s.ns.name = "devsecops"
+    and fd.name startswith /var/lib/postgresql/
+    and not proc.name in (postgres, initdb, pg_ctl)
+  output: Database file read by another program | file=%fd.name command=%proc.cmdline user_uid=%user.uid pod=%k8s.pod.name container=%container.name
+  priority: CRITICAL
+  tags: [devsecops, data]
+
+# Bu programlar işleri gereği Kubernetes API'sine bağlanır; "Contact K8S API Server From Container" kuralı
+# onlar için uyarı vermez. Aynı pod'da başka bir program bağlanırsa uyarı yine gelir.
+- macro: user_known_contact_k8s_api_server_activities
+  condition: >
+    (k8s.ns.name = "monitoring" and proc.exepath = /opt/kiali/kiali)
+    or (k8s.ns.name = "istio-system" and proc.exepath in (/usr/local/bin/pilot-discovery, /usr/local/bin/install-cni))
+    or (k8s.ns.name = "cert-manager" and proc.exepath in (/app/cmd/controller/controller, /app/cmd/webhook/webhook))
+    or (k8s.ns.name = "local-path-storage" and proc.exepath = /usr/bin/local-path-provisioner)
+  override:
+    condition: replace

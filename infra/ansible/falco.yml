@@ -1,0 +1,7 @@
+# Falco'yu kurar. Önce Slack adresi kaydedilmiş olmalı (make falco-slack).
+- name: Install Falco
+  hosts: control_plane
+  become: true
+  gather_facts: false
+  roles:
+    - falco

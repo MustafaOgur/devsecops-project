@@ -11,9 +11,10 @@ deploymentStrategy:
 resources:
   requests:
     cpu: 20m
-    memory: 128Mi
-  limits:
     memory: 256Mi
+  # Programın dosyası 480 MB; sınır dar olursa sürekli diskten okur ve açılamaz
+  limits:
+    memory: 768Mi
 # Açılış için en fazla 10 dakika tanınır; livenessProbe ancak açılış bitince başlar
 startupProbe:
   httpGet:

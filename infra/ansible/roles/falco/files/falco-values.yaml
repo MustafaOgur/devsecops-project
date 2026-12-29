@@ -1,0 +1,91 @@
+driver:
+  # Çekirdeğe modül kurulmaz, olaylar eBPF ile okunur
+  kind: modern_ebpf
+# Tam yetki (privileged) yerine sadece gereken yetkiler verilir.
+# SYS_ADMIN: Ubuntu, çekirdek olaylarını izlemeyi sadece bu yetkiye açar (kernel.perf_event_paranoid = 4)
+containerSecurityContext:
+  capabilities:
+    add: ["SYS_ADMIN", "BPF", "PERFMON", "SYS_RESOURCE", "SYS_PTRACE"]
+podSecurityContext:
+  # Varsayılan AppArmor profili Falco'nun diğer programların bilgisini okumasını engeller
+  appArmorProfile:
+    type: Unconfined
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  # İşlemci sınırı VM'i korur; sınıra takılırsa Falco bazı olayları kaçırır ve bunu log'una yazar
+  limits:
+    cpu: 500m
+    memory: 512Mi
+healthChecks:
+  # Açılış için en fazla 5 dakika tanınır
+  startupProbe:
+    failureThreshold: 60
+
+# Olayın hangi pod'dan geldiği containerd'den öğrenilir
+collectors:
+  containerEngine:
+    engines:
+      docker:
+        enabled: false
+      podman:
+        enabled: false
+      containerd:
+        enabled: false
+      cri:
+        enabled: true
+        sockets: ["/run/containerd/containerd.sock"]
+      lxc:
+        enabled: false
+      libvirt_lxc:
+        enabled: false
+      bpm:
+        enabled: false
+
+# Hazır kurallar sabit sürümle iner, kendiliğinden güncellenmez
+falcoctl:
+  config:
+    artifact:
+      install:
+        refs: ["falco-rules:5.2.0"]
+  artifact:
+    follow:
+      enabled: false
+
+falco:
+  # Bundan önemsiz kurallar hiç çalıştırılmaz
+  priority: notice
+  # Pod'da syslog yok; uyarılar pod'un log'una ve Falcosidekick'e gider
+  syslog_output:
+    enabled: false
+  log_syslog: false
+
+# Uyarıları Slack'e iletir
+falcosidekick:
+  enabled: true
+  replicaCount: 1
+  webui:
+    enabled: false
+  config:
+    # Slack adresi (SLACK_WEBHOOKURL) bu Secret'tan okunur, repoda durmaz
+    existingSecret: falco-slack
+    slack:
+      minimumpriority: notice
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1234
+    fsGroup: 1234
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
