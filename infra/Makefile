@@ -10,9 +10,9 @@ export ANSIBLE_CONFIG := $(CURDIR)/$(ANSIBLE_DIR)/ansible.cfg
 # kubectl komutları bu projenin cluster'ını kullanır (dosyayı kubeconfig.yml yazar)
 export KUBECONFIG := $(HOME)/.kube/config-devsecops
 
-PLAYBOOKS := site.yml kubeconfig.yml jenkins.yml kube-bench.yml monitoring.yml falco.yml kubescape.yml
+PLAYBOOKS := site.yml kubeconfig.yml jenkins.yml kube-bench.yml monitoring.yml falco.yml kubescape.yml vault.yml
 
-.PHONY: help ping check kubeadm kubeadm-kubeconfig jenkins-account kube-bench kubescape monitoring grafana kiali prometheus falco-slack falco nodes pods
+.PHONY: help ping check kubeadm kubeadm-kubeconfig jenkins-account kube-bench kubescape monitoring grafana kiali prometheus falco-slack falco vault vault-init vault-unseal vault-setup vault-ui nodes pods
 
 help: ## List available commands
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -62,6 +62,22 @@ falco-slack: ## Save the Slack webhook address for Falco alerts (asks for it)
 
 falco: ## Install Falco (run falco-slack first)
 	cd $(ANSIBLE_DIR) && ansible-playbook falco.yml
+
+vault: ## Install Vault and the operator that syncs its secrets to Kubernetes
+	cd $(ANSIBLE_DIR) && ansible-playbook vault.yml
+
+# Anahtar ve token bir kez gösterilir; ikisi de parola yöneticisine kaydedilir
+vault-init: ## Create the Vault unseal key and root token (only once)
+	kubectl -n vault exec vault-0 -- vault operator init -key-shares=1 -key-threshold=1
+
+vault-unseal: ## Unlock Vault after every VM start (asks for the unseal key)
+	kubectl -n vault exec -it vault-0 -- vault operator unseal
+
+vault-setup: ## Configure Vault and copy the existing secrets (asks for the root token)
+	@bash $(ANSIBLE_DIR)/roles/vault/files/setup.sh
+
+vault-ui: ## Open Vault on https://localhost:8200 (Ctrl+C to stop)
+	kubectl -n vault port-forward svc/vault 8200:8200
 
 nodes: ## List nodes
 	kubectl get nodes -o wide

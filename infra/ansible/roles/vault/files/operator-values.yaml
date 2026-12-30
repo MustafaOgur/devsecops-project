@@ -1,0 +1,28 @@
+# Operatörün Vault'a nasıl bağlanacağı
+defaultVaultConnection:
+  enabled: true
+  address: https://vault.vault.svc:8200
+  # Vault'un sertifikasını doğrulamak için kök sertifika (ca.crt) bu Secret'tan okunur
+  caCertSecret: vault-tls
+controller:
+  manager:
+    # Secret'a sadece değerler yazılır, Vault'un ham cevabı eklenmez
+    globalTransformationOptions:
+      excludeRaw: true
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
