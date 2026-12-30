@@ -1,0 +1,65 @@
+global:
+  # Vault'a sadece HTTPS ile bağlanılır
+  tlsDisable: false
+# Değerleri pod'lara operatör ulaştırır, pod'lara container eklenmez
+injector:
+  enabled: false
+server:
+  standalone:
+    enabled: true
+    config: |
+      ui = true
+
+      listener "tcp" {
+        address       = "[::]:8200"
+        tls_cert_file = "/vault/tls/tls.crt"
+        tls_key_file  = "/vault/tls/tls.key"
+      }
+
+      # Veriler bu klasöre şifreli yazılır
+      storage "raft" {
+        path    = "/vault/data"
+        node_id = "vault-0"
+      }
+
+      # Belleğin diske taşınmasını önleyen ayar ek yetki ister; node'da swap kapalı olduğu için gerekmez
+      disable_mlock = true
+  extraEnvironmentVars:
+    VAULT_CACERT: /vault/tls/ca.crt
+  dataStorage:
+    size: 1Gi
+    storageClass: local-path
+  volumes:
+    - name: tls
+      secret:
+        secretName: vault-tls
+        defaultMode: 0440
+    - name: tmp
+      emptyDir: {}
+  volumeMounts:
+    - name: tls
+      mountPath: /vault/tls
+      readOnly: true
+    # Kök dosya sistemi salt okunur; ayar dosyası açılışta buraya kopyalanır
+    - name: tmp
+      mountPath: /tmp
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  statefulSet:
+    securityContext:
+      pod:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      container:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]

@@ -1,0 +1,76 @@
+# Vault: gizli bilgileri şifreli saklar. Vault Secrets Operator bunları Kubernetes Secret'larına yazar.
+
+- name: Create the vault namespace and network policies
+  ansible.builtin.command:
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf apply -f -
+    stdin: "{{ lookup('ansible.builtin.file', 'namespace.yaml') }}"
+  register: vault_namespace
+  changed_when: vault_namespace.stdout is search('created|configured')
+
+- name: Create the HTTPS certificate
+  ansible.builtin.command:
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf apply -f -
+    stdin: "{{ lookup('ansible.builtin.file', 'certificate.yaml') }}"
+  register: vault_certificate
+  changed_when: vault_certificate.stdout is search('created|configured')
+
+- name: Wait for the HTTPS certificate
+  ansible.builtin.command: >-
+    kubectl --kubeconfig /etc/kubernetes/admin.conf
+    -n vault wait --for=condition=Ready certificate/vault-tls --timeout=300s
+  changed_when: false
+
+- name: Install Vault
+  kubernetes.core.helm:
+    name: vault
+    chart_ref: vault
+    chart_repo_url: https://helm.releases.hashicorp.com
+    chart_version: "{{ vault_chart_version }}"
+    release_namespace: vault
+    kubeconfig: /etc/kubernetes/admin.conf
+    binary_path: /usr/local/bin/helm
+    values: "{{ vault_values | combine({'server': {'image': {'tag': vault_version}}}, recursive=true) }}"
+  vars:
+    vault_values: "{{ lookup('ansible.builtin.file', 'vault-values.yaml') | from_yaml }}"
+
+- name: Install Vault Secrets Operator
+  kubernetes.core.helm:
+    name: vault-secrets-operator
+    chart_ref: vault-secrets-operator
+    chart_repo_url: https://helm.releases.hashicorp.com
+    chart_version: "{{ vault_operator_version }}"
+    release_namespace: vault
+    kubeconfig: /etc/kubernetes/admin.conf
+    binary_path: /usr/local/bin/helm
+    wait: true
+    timeout: 15m
+    values: "{{ lookup('ansible.builtin.file', 'operator-values.yaml') | from_yaml }}"
+
+# Operatör sadece bu iki etiketi taşıyan Secret'ların içeriğini takip eder. Etiketler olmazsa her dakika "değişti" sanır
+# ve Falcosidekick'i yeniden başlatır: https://github.com/hashicorp/vault-secrets-operator/issues/1212
+- name: Label the Secrets managed by the operator
+  ansible.builtin.command: >-
+    kubectl --kubeconfig /etc/kubernetes/admin.conf
+    -n {{ item.namespace }} label secret {{ item.name }} --overwrite
+    app.kubernetes.io/managed-by=hashicorp-vso app.kubernetes.io/name=vault-secrets-operator
+  register: vault_label
+  changed_when: "'not labeled' not in vault_label.stdout"
+  loop:
+    - { namespace: devsecops, name: postgres-credentials }
+    - { namespace: falco, name: falco-slack }
+  loop_control:
+    label: "{{ item.namespace }}/{{ item.name }}"
+
+- name: Connect the Kubernetes Secrets to Vault
+  ansible.builtin.command:
+    cmd: kubectl --kubeconfig /etc/kubernetes/admin.conf apply -f -
+    stdin: "{{ lookup('ansible.builtin.file', 'secrets.yaml') }}"
+  register: vault_secrets
+  changed_when: vault_secrets.stdout is search('created|configured')
+
+# Pod kilit açılana kadar hazır (Ready) sayılmaz; burada sadece çalışması beklenir
+- name: Wait for the Vault pod to start
+  ansible.builtin.command: >-
+    kubectl --kubeconfig /etc/kubernetes/admin.conf
+    -n vault wait --for=jsonpath={.status.phase}=Running pod/vault-0 --timeout=900s
+  changed_when: false

@@ -73,6 +73,18 @@
     ]
   },
   {
+    "name": "vault-config",
+    "policyType": "postureExceptionPolicy",
+    "actions": ["disable"],
+    "reason": "Dosyada parola yok; sadece sertifikanın ve anahtarının dosya yolu yazılı.",
+    "resources": [
+      {"designatorType": "Attributes", "attributes": {"namespace": "vault", "kind": "ConfigMap", "name": "vault-config"}}
+    ],
+    "posturePolicies": [
+      {"controlID": "C-0012"}
+    ]
+  },
+  {
     "name": "istiod",
     "policyType": "postureExceptionPolicy",
     "actions": ["disable"],
@@ -106,7 +118,9 @@
     "reason": "Bu pod'lar Kubernetes API'yi okuduğu için hesap anahtarına ihtiyaç duyar.",
     "resources": [
       {"designatorType": "Attributes", "attributes": {"namespace": "monitoring", "kind": "Deployment", "name": "kiali"}},
-      {"designatorType": "Attributes", "attributes": {"namespace": "monitoring", "kind": "Deployment", "name": "prometheus-server"}}
+      {"designatorType": "Attributes", "attributes": {"namespace": "monitoring", "kind": "Deployment", "name": "prometheus-server"}},
+      {"designatorType": "Attributes", "attributes": {"namespace": "vault", "kind": "StatefulSet", "name": "vault"}},
+      {"designatorType": "Attributes", "attributes": {"namespace": "vault", "kind": "Deployment", "name": "vault-secrets-operator-controller-manager"}}
     ],
     "posturePolicies": [
       {"controlID": "C-0034"}
@@ -167,7 +181,8 @@
       {"designatorType": "Attributes", "attributes": {"namespace": "falco"}},
       {"designatorType": "Attributes", "attributes": {"namespace": "istio-system"}},
       {"designatorType": "Attributes", "attributes": {"namespace": "local-path-storage"}},
-      {"designatorType": "Attributes", "attributes": {"namespace": "monitoring"}}
+      {"designatorType": "Attributes", "attributes": {"namespace": "monitoring"}},
+      {"designatorType": "Attributes", "attributes": {"namespace": "vault"}}
     ],
     "posturePolicies": [
       {"controlID": "C-0270"}

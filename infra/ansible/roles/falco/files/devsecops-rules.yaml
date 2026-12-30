@@ -34,5 +34,6 @@
     or (k8s.ns.name = "istio-system" and proc.exepath in (/usr/local/bin/pilot-discovery, /usr/local/bin/install-cni))
     or (k8s.ns.name = "cert-manager" and proc.exepath in (/app/cmd/controller/controller, /app/cmd/webhook/webhook))
     or (k8s.ns.name = "local-path-storage" and proc.exepath = /usr/bin/local-path-provisioner)
+    or (k8s.ns.name = "vault" and proc.exepath in (/bin/vault, /usr/bin/vault, /vault-secrets-operator))
   override:
     condition: replace

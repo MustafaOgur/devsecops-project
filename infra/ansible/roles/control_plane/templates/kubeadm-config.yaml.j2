@@ -39,6 +39,9 @@ apiServer:
     # Pod'lara verilen token uzatılmaz, yaklaşık bir saatte yenilenir (CIS 1.2.30)
     - name: service-account-extend-token-expiration
       value: "false"
+    # Secret'lar etcd'ye şifreli yazılır (CIS 1.2.27, 1.2.28)
+    - name: encryption-provider-config
+      value: /etc/kubernetes/encryption-config.yaml
   extraVolumes:
     - name: audit-policy
       hostPath: /etc/kubernetes/audit-policy.yaml
@@ -49,6 +52,11 @@ apiServer:
       hostPath: /var/log/kubernetes/audit
       mountPath: /var/log/kubernetes/audit
       pathType: Directory
+    - name: encryption-config
+      hostPath: /etc/kubernetes/encryption-config.yaml
+      mountPath: /etc/kubernetes/encryption-config.yaml
+      readOnly: true
+      pathType: File
 controllerManager:
   extraArgs:
     - name: profiling
