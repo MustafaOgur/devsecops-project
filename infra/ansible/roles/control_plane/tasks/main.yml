@@ -27,6 +27,31 @@
     mode: "0600"
   register: audit_policy
 
+# Secret'ları etcd'ye yazarken kullanılacak anahtar. VM'de bir kez üretilir, VM'den çıkmaz ve değiştirilmez:
+# anahtar kaybolursa mevcut Secret'lar bir daha okunamaz.
+- name: Create the Secret encryption key
+  ansible.builtin.shell:
+    cmd: |
+      set -e
+      umask 077
+      key=$(head -c 32 /dev/urandom | base64)
+      cat > /etc/kubernetes/encryption-config.yaml.tmp <<EOF
+      apiVersion: apiserver.config.k8s.io/v1
+      kind: EncryptionConfiguration
+      resources:
+        - resources: ["secrets"]
+          providers:
+            # Yeni yazılan Secret'lar bu anahtarla şifrelenir
+            - secretbox:
+                keys:
+                  - name: key1
+                    secret: $key
+            # Şifresiz yazılmış Secret'lar da okunabilir
+            - identity: {}
+      EOF
+      mv /etc/kubernetes/encryption-config.yaml.tmp /etc/kubernetes/encryption-config.yaml
+    creates: /etc/kubernetes/encryption-config.yaml
+
 - name: Check whether the cluster is already initialized
   ansible.builtin.stat:
     path: /etc/kubernetes/admin.conf
@@ -68,6 +93,21 @@
     dest: /etc/kubernetes/kubeadm-config.applied.yaml
     remote_src: true
     mode: "0600"
+
+# Ayar sadece yeni yazılan Secret'ları şifreler. Mevcut olanlar içerikleri değişmeden bir kez yeniden yazılır.
+- name: Encrypt the existing Secrets
+  ansible.builtin.shell:
+    cmd: |
+      set -eo pipefail
+      export KUBECONFIG=/etc/kubernetes/admin.conf
+      kubectl get secrets --all-namespaces -o json | kubectl replace -f -
+      touch /etc/kubernetes/secrets-encrypted
+    executable: /bin/bash
+    creates: /etc/kubernetes/secrets-encrypted
+  register: encrypt_secrets
+  retries: 6
+  delay: 10
+  until: encrypt_secrets is succeeded
 
 # kubeadm bu dosyayı herkesin okuyabileceği izinle yazar (CIS 4.1.9)
 - name: Restrict kubelet configuration permissions
