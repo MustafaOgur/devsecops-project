@@ -604,5 +604,13 @@ pipeline {
                 }
             }
         }
+        // Diğer bütün adımlardan sonra çalışır, build'in kesin sonucu bellidir. PR sonucu GitHub'da görünür.
+        cleanup {
+            script {
+                if (env.BRANCH_NAME == 'main') {
+                    load('ci/slack.groovy').notifyBuild()
+                }
+            }
+        }
     }
 }
