@@ -5,6 +5,10 @@ defaultVaultConnection:
   # Vault'un sertifikasını doğrulamak için kök sertifika (ca.crt) bu Secret'tan okunur
   caCertSecret: vault-tls
 controller:
+  # Operatörün metriklerini koruyan container. Sürümü chart'tan ayrı seçilir; operatör yükseltilince kontrol edilir.
+  kubeRbacProxy:
+    image:
+      tag: v0.23.1
   manager:
     # Secret'a sadece değerler yazılır, Vault'un ham cevabı eklenmez
     globalTransformationOptions:
