@@ -1,0 +1,77 @@
+# Prometheus'un uyarı kuralları; kurulumda prometheus-values.yaml ile birleştirilir (tasks/main.yml).
+# expr sonuç verirse ve "for" süresi boyunca sürerse uyarı Alertmanager'a gider.
+groups:
+  - name: devsecops
+    rules:
+      # absent(... == 1): pod cevap vermiyorsa da tamamen silinmişse de sonuç verir
+      - alert: MonitoringTargetDown
+        expr: absent(up{app="istiod"} == 1)
+        for: 10m
+        labels:
+          severity: warning
+          target: istiod
+        annotations:
+          title: Monitoring target is down
+          summary: No metrics from istiod for 10 minutes
+      - alert: MonitoringTargetDown
+        expr: absent(up{app="ztunnel"} == 1)
+        for: 10m
+        labels:
+          severity: warning
+          target: ztunnel
+        annotations:
+          title: Monitoring target is down
+          summary: No metrics from ztunnel for 10 minutes
+      - alert: MonitoringTargetDown
+        expr: absent(up{k8s_app="istio-cni-node"} == 1)
+        for: 10m
+        labels:
+          severity: warning
+          target: istio-cni
+        annotations:
+          title: Monitoring target is down
+          summary: No metrics from istio-cni for 10 minutes
+      - alert: MonitoringTargetDown
+        expr: absent(up{gateway_networking_k8s_io_gateway_name="todo-gateway"} == 1)
+        for: 10m
+        labels:
+          severity: warning
+          target: todo-gateway
+        annotations:
+          title: Monitoring target is down
+          summary: No metrics from todo-gateway for 10 minutes
+
+      # En az 5 hata şartı: az istek varken tek bir hata oranı %5'in üzerine çıkarmasın
+      - alert: HighErrorRate
+        expr: |
+          100 * sum(rate(istio_requests_total{reporter="source", source_workload_namespace="istio-ingress", response_code=~"5.."}[10m]))
+            / sum(rate(istio_requests_total{reporter="source", source_workload_namespace="istio-ingress"}[10m])) > 5
+          and
+          sum(increase(istio_requests_total{reporter="source", source_workload_namespace="istio-ingress", response_code=~"5.."}[10m])) >= 5
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          title: High error rate on the gateway
+          summary: '{{ $value | printf "%.1f" }}% of requests returned 5xx in the last 10 minutes'
+
+      # increase() bir bağlantı türünün ilk kaydını saymaz; "unless ... offset" kısmı onu da yakalar
+      - alert: UnencryptedTraffic
+        expr: |
+          sum by (source_workload, destination_workload, destination_workload_namespace) (
+            increase(istio_tcp_connections_opened_total{reporter="destination", connection_security_policy!="mutual_tls"}[10m])
+          ) > 0
+          or (
+            sum by (source_workload, destination_workload, destination_workload_namespace) (
+              istio_tcp_connections_opened_total{reporter="destination", connection_security_policy!="mutual_tls"}
+            )
+            unless
+            sum by (source_workload, destination_workload, destination_workload_namespace) (
+              istio_tcp_connections_opened_total{reporter="destination", connection_security_policy!="mutual_tls"} offset 10m
+            )
+          )
+        labels:
+          severity: critical
+        annotations:
+          title: Unencrypted traffic between pods
+          summary: "{{ $labels.source_workload }} connected to {{ $labels.destination_workload_namespace }}/{{ $labels.destination_workload }} without mTLS"

@@ -1,5 +1,5 @@
 # Vault'u ve Vault'taki değerleri Kubernetes Secret'larına yazan operatörü kurar.
-# Önce devsecops ve falco namespace'leri kurulmuş olmalı (make jenkins-account, make falco).
+# Önce devsecops, falco ve monitoring namespace'leri kurulmuş olmalı (make jenkins-account, make falco, make monitoring).
 - name: Install Vault
   hosts: control_plane
   become: true

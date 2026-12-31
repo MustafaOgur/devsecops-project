@@ -37,6 +37,25 @@ spec:
       ports:
         - port: 9090
 ---
+# Alertmanager'a uyarıyı sadece Prometheus gönderir
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: alertmanager
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: alertmanager
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - port: 9093
+---
 # Prometheus okuyacağı pod'ların adreslerini Kubernetes'ten öğrenir; başka bir yetkisi yoktur.
 # Hangi namespace'lerde geçerli olduğu prometheus-values.yaml dosyasında (server.namespaces).
 apiVersion: rbac.authorization.k8s.io/v1

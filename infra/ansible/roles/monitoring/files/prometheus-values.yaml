@@ -5,6 +5,9 @@ server:
   global:
     scrape_interval: 15s
     evaluation_interval: 15s
+  alertmanagers:
+    - static_configs:
+        - targets: ["prometheus-alertmanager:9093"]
   # Hangisine önce ulaşılırsa eski ölçümler silinir
   retention: 7d
   retentionSize: 1500MB
@@ -66,9 +69,63 @@ scrapeConfigs:
   kubernetes-pods-slow:
     enabled: false
 
-# Pakette hazır gelen ama Istio'yu izlemek için gerekmeyen parçalar
+# Prometheus'un uyarılarını Slack'e iletir
 alertmanager:
-  enabled: false
+  enabled: true
+  # Kubernetes API'sini kullanmaz
+  automountServiceAccountToken: false
+  # Ayar değişince pod yeniden başlar, ek container gerekmez
+  configmapReload:
+    enabled: false
+  persistence:
+    storageClass: local-path
+    size: 50Mi
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+  # Slack adresini Vault Secrets Operator yazar (roles/vault/files/secrets.yaml).
+  # optional: Vault henüz kurulmadıysa da Alertmanager açılır.
+  extraVolumes:
+    - name: slack
+      secret:
+        secretName: alertmanager-slack
+        optional: true
+  extraVolumeMounts:
+    - name: slack
+      mountPath: /etc/alertmanager-slack
+      readOnly: true
+  config:
+    route:
+      receiver: slack
+      # Aynı tür uyarılar tek mesajda birleşir
+      group_by: ["alertname"]
+      group_wait: 30s
+      group_interval: 5m
+      # Sorun sürüyorsa hatırlatma aralığı
+      repeat_interval: 12h
+    receivers:
+      - name: slack
+        slack_configs:
+          - api_url_file: /etc/alertmanager-slack/url
+            send_resolved: true
+            color: '{{ if eq .Status "firing" }}danger{{ else }}good{{ end }}'
+            title: '{{ if eq .Status "firing" }}🔥{{ else }}✅ Resolved:{{ end }} {{ .CommonAnnotations.title }}'
+            title_link: ""
+            fallback: '{{ if eq .Status "firing" }}Firing{{ else }}Resolved{{ end }}: {{ .CommonAnnotations.title }}'
+            text: |-
+              {{ range .Alerts -}}
+              *Severity:* {{ .Labels.severity }}
+              *Summary:* {{ .Annotations.summary }}
+              *Started:* {{ .StartsAt.UTC.Format "2006-01-02 15:04 UTC" }}
+              {{ if eq .Status "resolved" }}*Duration:* {{ .EndsAt.Sub .StartsAt | humanizeDuration }}
+              {{ end }}
+              {{ end }}
+            footer: Prometheus
+
+# Pakette hazır gelen ama Istio'yu izlemek için gerekmeyen parçalar
 kube-state-metrics:
   enabled: false
 prometheus-node-exporter:

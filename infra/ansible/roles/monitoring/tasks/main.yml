@@ -49,7 +49,9 @@
     binary_path: /usr/local/bin/helm
     wait: true
     timeout: 20m
-    values: "{{ lookup('ansible.builtin.file', item.name ~ '-values.yaml') | from_yaml }}"
+    values: >-
+      {{ lookup('ansible.builtin.file', item.name ~ '-values.yaml') | from_yaml
+      | combine(item.extra_values | default({}), recursive=true) }}
   loop_control:
     label: "{{ item.name }}"
   loop:
@@ -57,6 +59,10 @@
       chart: prometheus
       repo: https://prometheus-community.github.io/helm-charts
       version: "{{ prometheus_chart_version }}"
+      # Uyarı kuralları ayrı dosyada durur
+      extra_values:
+        serverFiles:
+          alerting_rules.yml: "{{ lookup('ansible.builtin.file', 'alert-rules.yaml') | from_yaml }}"
     - name: grafana
       chart: grafana
       repo: https://grafana-community.github.io/helm-charts

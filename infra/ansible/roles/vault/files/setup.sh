@@ -31,6 +31,7 @@ main() {
   # Her namespace'in hesabı sadece kendi kaydını okur
   allow devsecops devsecops/postgres
   allow falco falco/slack
+  allow monitoring monitoring/slack
 
   # Mevcut değerler sadece Vault'ta kayıt yoksa kopyalanır
   vault kv get -mount=secret devsecops/postgres > /dev/null 2>&1 ||
