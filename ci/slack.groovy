@@ -1,5 +1,6 @@
 // Build sonucunu Slack'e yazar; Jenkinsfile bu dosyayı build bitince çağırır. Mesaj gönderilemezse build'in sonucu değişmez.
-def notifyBuild() {
+// extraLines: mesajın başına eklenecek satırlar
+def notifyBuild(List extraLines = []) {
     try {
         def wasBroken = currentBuild.previousBuild?.result in ['FAILURE', 'UNSTABLE']
         def style = [
@@ -8,12 +9,12 @@ def notifyBuild() {
             FAILURE : [icon: '❌', color: 'danger', text: 'failed'],
             ABORTED : [icon: '⏹️', color: '#808080', text: 'aborted']
         ][currentBuild.currentResult]
-        def title = "${style.icon} ${env.BRANCH_NAME} #${env.BUILD_NUMBER} ${style.text}"
+        def title = "${style.icon} ${env.BRANCH_NAME ?: env.JOB_NAME} #${env.BUILD_NUMBER} ${style.text}"
         // Slack bu üç karakteri özel işaret sayar
         def commit = sh(script: "git log -1 --format='%h  %s' 2> /dev/null || echo unknown", returnStdout: true).trim()
             .replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 
-        def lines = [
+        def lines = extraLines + [
             "*Commit:* ${commit}",
             "*Duration:* ${currentBuild.durationString.replace(' and counting', '')}"
         ]

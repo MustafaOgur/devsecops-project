@@ -1,0 +1,202 @@
+// Zamanlanmış güvenlik taraması: kod değişmese de kullanılan paketlerde ve image'larda sonradan açık çıkabilir.
+// Sadece sonucu kod değişmeden değişebilen taramalar burada; diğer kontroller ci/Jenkinsfile'da.
+
+// Slack mesajında gösterilecek sonuçlar
+def results = [:]
+
+// Tarama başarısızsa build kırmızı olur ama sonraki taramalar da çalışır
+def scan(Map results, String name, String command) {
+    results[name] = 'failed'
+    catchError(buildResult: 'FAILURE', stageResult: 'FAILURE', catchInterruptions: false) {
+        sh command
+        results[name] = 'passed'
+    }
+}
+
+pipeline {
+    agent any
+
+    triggers {
+        // Her gece 03:00 ile 04:00 arasında
+        cron('H 3 * * *')
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        timeout(time: 90, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+        skipDefaultCheckout(true)
+    }
+
+    environment {
+        IMAGE_PREFIX = 'docker.io/mustafaoqr/devsecops'
+        TRIVY_CACHE_DIR = '/trivy-cache'
+    }
+
+    stages {
+        // Taranacak backend ve frontend image'ları Docker Hub'dan indirilir
+        stage('Prepare') {
+            steps {
+                cleanWs()
+                checkout scm
+                script {
+                    String[] image = sh(script: 'sh ci/image_tag.sh', returnStdout: true).trim().split(' ')
+                    if (image[0] != 'reuse') {
+                        error("Bu kodun image'ı Docker Hub'da yok: ${image[1]}")
+                    }
+                    env.IMAGE_TAG = image[1]
+                }
+                sh '''
+                    for app in backend frontend; do
+                        docker pull --quiet "$IMAGE_PREFIX-$app:$IMAGE_TAG"
+                    done
+                '''
+            }
+        }
+
+        // Postgres image'ının adresi bu çıktıdan okunur
+        stage('K8s: Render') {
+            agent {
+                docker {
+                    image 'registry.k8s.io/kustomize/kustomize:v5.8.1@sha256:899fcd3bc898160e62bcaf82932b0cb29ba38d16272353db2e7acbba82129429'
+                    args '--entrypoint='
+                    reuseNode true
+                }
+            }
+            steps {
+                sh 'mkdir -p reports/k8s && /app/kustomize build k8s > reports/k8s/manifests.yaml'
+            }
+        }
+
+        // Liste çıkarılamazsa build sarı biter, uygulamanın taramaları yine çalışır
+        stage('Cluster Images: List') {
+            agent {
+                docker {
+                    image 'alpine/helm:3.22.1@sha256:8191701ad1f82ee3695c87211fcbfe6d7b1bb7df92ac1c8de9ccdb0995a6a2c1'
+                    args '--entrypoint='
+                    reuseNode true
+                }
+            }
+            steps {
+                catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE', catchInterruptions: false) {
+                    sh 'sh ci/cluster_images.sh list'
+                }
+            }
+        }
+
+        stage('Scan') {
+            agent {
+                docker {
+                    image 'ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
+                    args '--entrypoint= -v devsecops-trivy-cache:/trivy-cache'
+                    reuseNode true
+                }
+            }
+            stages {
+                // Seçeneklerin açıklaması ci/Jenkinsfile'daki SCA aşamasında
+                stage('Packages') {
+                    steps {
+                        script {
+                            scan(results, 'Packages', '''
+                                mkdir -p reports/sca
+                                trivy fs --scanners vuln --include-dev-deps \
+                                    --file-patterns 'pip:requirements(-dev)?\\.lock$' \
+                                    --skip-files app/backend/requirements.txt \
+                                    --no-progress --format json --output reports/sca/trivy.json .
+                                trivy convert --format table reports/sca/trivy.json
+                                trivy convert --format template --template @/contrib/html.tpl --output reports/sca/index.html reports/sca/trivy.json
+                                trivy convert --severity HIGH,CRITICAL --format template --template @/contrib/junit.tpl --output reports/sca/trivy.xml reports/sca/trivy.json
+                                trivy convert --severity HIGH,CRITICAL --exit-code 1 --format table reports/sca/trivy.json > /dev/null
+                            ''')
+                        }
+                    }
+                }
+
+                stage('App Images') {
+                    steps {
+                        script {
+                            scan(results, 'App images', 'sh ci/image_scan.sh app')
+                        }
+                    }
+                }
+
+                stage('Postgres Image') {
+                    steps {
+                        script {
+                            scan(results, 'Postgres image', 'sh ci/image_scan.sh postgres')
+                        }
+                    }
+                }
+
+                // Bulgular build'i kırmaz; sadece taranamayan image varsa build sarı biter
+                stage('Cluster Images') {
+                    when {
+                        expression { fileExists('reports/cluster/images.txt') }
+                    }
+                    steps {
+                        catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE', catchInterruptions: false) {
+                            sh 'sh ci/cluster_images.sh scan'
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            junit testResults: 'reports/sca/trivy.xml, reports/image/*/*.xml', allowEmptyResults: true
+
+            publishHTML(target: [
+                reportName: 'SCA Report',
+                reportDir: 'reports/sca',
+                reportFiles: 'index.html',
+                keepAll: true,
+                alwaysLinkToLastBuild: true,
+                allowMissing: true
+            ])
+            publishHTML(target: [
+                reportName: 'Image Scan Report',
+                reportDir: 'reports/image',
+                reportFiles: 'app/backend.html,app/frontend.html,postgres/postgres.html',
+                reportTitles: 'Backend,Frontend,Postgres',
+                keepAll: true,
+                alwaysLinkToLastBuild: true,
+                allowMissing: true
+            ])
+            script {
+                // Her image'ın raporu ayrı sekmede görünür
+                String files = sh(script: 'cd reports/cluster 2> /dev/null && ls | grep "html$" | paste -sd, - || true', returnStdout: true).trim()
+                if (files) {
+                    publishHTML(target: [
+                        reportName: 'Cluster Images Report',
+                        reportDir: 'reports/cluster',
+                        reportFiles: files,
+                        keepAll: true,
+                        alwaysLinkToLastBuild: true,
+                        allowMissing: true
+                    ])
+                }
+                if (env.IMAGE_TAG) {
+                    sh 'docker rmi "$IMAGE_PREFIX-backend:$IMAGE_TAG" "$IMAGE_PREFIX-frontend:$IMAGE_TAG" || true'
+                }
+            }
+        }
+        cleanup {
+            script {
+                def lines = []
+                for (name in ['Packages', 'App images', 'Postgres image']) {
+                    def result = results[name] ?: 'not scanned'
+                    lines << "${result == 'passed' ? '✅' : '❌'} *${name}:* ${result}"
+                }
+                if (fileExists('reports/cluster/slack.txt')) {
+                    lines << readFile(file: 'reports/cluster/slack.txt', encoding: 'UTF-8').trim()
+                } else {
+                    lines << '⚠️ *Cluster images:* not scanned'
+                }
+                load('ci/slack.groovy').notifyBuild(lines)
+            }
+        }
+    }
+}
