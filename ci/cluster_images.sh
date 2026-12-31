@@ -82,14 +82,22 @@ list_images() {
     cat "$list"
 }
 
-severity_count() {
-    grep -c "\"Severity\": \"$1\"" "$2" || true
+# Raporlardaki açıklar, her satırda "CVE seviye". Bir image'daki birden fazla program aynı açığı
+# taşıyabilir; aynı açık bir kez yazılır.
+findings() {
+    awk -F'"' '$2 == "VulnerabilityID" { id = $4 } $2 == "Severity" { print id, $4 }' "$@" | sort -u
+}
+
+count() {
+    grep -c " $1\$" "$2" || true
 }
 
 # Bulgu build'i kırmaz: bu image'ları biz üretmiyoruz, çözüm aracın yeni sürümüne geçmektir.
 # Taranamayan image varsa script hata verir; eksik tarama temiz sonuç gibi görünmez.
 scan_images() {
-    total=0 critical=0 high=0 critical_in='' failed=''
+    total=0 critical_in='' failed=''
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
     printf '%-10s %-10s %s\n' CRITICAL HIGH IMAGE > "$out/summary.txt"
     while read -r image; do
         # quay.io/cilium/cilium:v1.20.4@sha256:... → cilium-v1.20.4
@@ -101,10 +109,10 @@ scan_images() {
             trivy image --image-src remote --scanners vuln --no-progress --ignore-unfixed \
                 --severity HIGH,CRITICAL --format json --output "$out/$name.json" "$image" < /dev/null
         then
-            c=$(severity_count CRITICAL "$out/$name.json")
-            h=$(severity_count HIGH "$out/$name.json")
-            critical=$((critical + c))
-            high=$((high + h))
+            findings "$out/$name.json" > "$work/image"
+            cat "$work/image" >> "$work/all"
+            c=$(count CRITICAL "$work/image")
+            h=$(count HIGH "$work/image")
             if [ "$c" -gt 0 ]; then critical_in="$critical_in, $name"; fi
             printf '%-10s %-10s %s\n' "$c" "$h" "$image" >> "$out/summary.txt"
         else
@@ -114,11 +122,17 @@ scan_images() {
     done < "$list"
     cat "$out/summary.txt"
 
+    # Toplamda, birden fazla image'da bulunan açık da bir kez sayılır
+    touch "$work/all"
+    sort -u "$work/all" > "$work/unique"
+    critical=$(count CRITICAL "$work/unique")
+    high=$(count HIGH "$work/unique")
+
     # Slack mesajına eklenecek satırlar
     icon='✅'
     if [ $((critical + high)) -gt 0 ] || [ -n "$failed" ]; then icon='⚠️'; fi
     {
-        echo "$icon *Cluster images:* $critical critical, $high high in $total images"
+        echo "$icon *Cluster images:* $critical critical, $high high (unique) in $total images"
         if [ -n "$critical_in" ]; then echo "*Critical in:* ${critical_in#, }"; fi
         if [ -n "$failed" ]; then echo "*Not scanned:* ${failed#, }"; fi
     } > "$out/slack.txt"
